@@ -126,6 +126,7 @@ input[type=file]{background:#334155}
 <p>Trade Time (IST): <strong id="liveTradeTime">--</strong></p>
 <p>Received At (IST): <strong id="liveReceivedAt">--</strong></p>
 <p>Data Age: <strong id="liveAge">--</strong></p>
+<p>WebSocket Delay (estimated): <strong id="streamDelay">--</strong></p>
 </div>
 <p class="small">Only authenticated Dhan feed ticks are displayed. Old/stale ticks are blocked from paper entries and target processing. Market hours: 09:20–15:15 IST, Monday–Friday.</p>
 </div>
@@ -189,6 +190,7 @@ let latestLiveTick = null;
 let lastProcessedTickKey = "";
 let liveSocket = null;
 let liveFreshnessTimer = null;
+let latestStreamDelayMs = null;
 const LIVE_TICK_MAX_AGE_MS = 1000;
 
 function el(id){ return document.getElementById(id); }
@@ -599,6 +601,8 @@ function updateLiveDisplay(status,connection,tick,ageText){
   el("liveTradeTime").innerText=tick?formatIST(Number(tick.tradeTime)*1000):"--";
   el("liveReceivedAt").innerText=tick?formatIST(tick.receivedAt):"--";
   el("liveAge").innerText=ageText||"--";
+  const delayEl=el("streamDelay");
+  if(delayEl) delayEl.innerText=Number.isFinite(latestStreamDelayMs)?latestStreamDelayMs+" ms":"--";
 }
 
 function refreshStartButton(){
@@ -622,6 +626,9 @@ function stopLivePolling(){
   liveFeedFresh=false;
   latestLiveTick=null;
   lastProcessedTickKey="";
+  latestStreamDelayMs=null;
+  const delayEl=el("streamDelay");
+  if(delayEl) delayEl.innerText="--";
 }
 
 function refreshTickFreshness(){
@@ -736,8 +743,13 @@ function connectBrowserTickStream(){
     };
     socket.onmessage=function(event){
       if(liveSocket!==socket) return;
-      try{ consumeLiveFeedData(JSON.parse(event.data)); }
-      catch(error){ console.log("Invalid live stream message"); }
+      try{
+        const data=JSON.parse(event.data);
+        latestStreamDelayMs=Number.isFinite(Number(data.streamSentAt))
+          ? Math.max(0,Date.now()-Number(data.streamSentAt))
+          : null;
+        consumeLiveFeedData(data);
+      }catch(error){ console.log("Invalid live stream message"); }
     };
     socket.onerror=function(){
       if(liveSocket===socket){
