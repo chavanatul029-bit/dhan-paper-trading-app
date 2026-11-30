@@ -20,6 +20,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .read{background:#2563eb;color:white;width:100%}
 .find{background:#0d9488;color:white;width:100%}
 .start{background:#16a34a;color:white;width:48%}
+.one-click{background:#16a34a;color:white;width:100%;font-size:17px;padding:16px}
 .stop{background:#dc2626;color:white;width:48%}
 .status{color:#fbbf24;font-weight:bold}
 .small{color:#94a3b8;font-size:13px;line-height:1.5}
@@ -136,9 +137,10 @@ input[type=file]{background:#334155}
 <div class="card">
 <h3>5. Automation</h3>
 <p class="status" id="algo">LOCKED – LIVE DATA NOT CONNECTED</p>
-<button class="start" id="startButton" onclick="startPaperLogic()" disabled>START</button>
+<button class="one-click" id="oneClickButton" onclick="placePaperTradeOneClick()">PLACE PAPER TRADE – ONE CLICK</button>
+<button class="start" id="startButton" onclick="startPaperLogic()" disabled>START MANUALLY</button>
 <button class="stop" onclick="stopAlgo()">STOP</button>
-<p class="small">Paper trading only. START is enabled only when the verified contract has a fresh authenticated Dhan tick, valid trade settings and the market is open. No real broker orders are placed.</p>
+<p class="small">ONE CLICK reads the pasted signal, verifies the contract from your CSV, connects to authenticated Dhan live data and starts paper automation only after a fresh matching tick is confirmed. If the tick is not fresh, entry remains locked. No real broker orders are placed.</p>
 </div>
 
 <div class="card">
@@ -193,6 +195,7 @@ let lastProcessedTickKey = "";
 let liveSocket = null;
 let liveFreshnessTimer = null;
 let latestStreamDelayMs = null;
+let autoStartWhenFresh = false;
 const LIVE_TICK_MAX_AGE_MS = 1000;
 
 function el(id){ return document.getElementById(id); }
@@ -722,6 +725,11 @@ function consumeLiveFeedData(data){
       lastProcessedTickKey=tickKey;
       processLiveLTP(Number(tick.ltp));
     }
+    if(autoStartWhenFresh&&!paperTrade){
+      autoStartWhenFresh=false;
+      el("oneClickButton").disabled=false;
+      startPaperLogic();
+    }
   }
   refreshStartButton();
 }
@@ -806,6 +814,45 @@ function startLivePolling(){
     if(livePollTimer===null) livePollTimer=setInterval(pollDhanLiveFeed,3000);
   });
   liveFreshnessTimer=setInterval(refreshTickFreshness,100);
+}
+
+function placePaperTradeOneClick(){
+  if(paperTrade){
+    el("algo").innerText="LOCKED – AN EXISTING PAPER TRADE IS STILL ACTIVE.";
+    return;
+  }
+  if(!contractRows.length){
+    el("algo").innerText="LOCKED – LOAD THE OFFICIAL DHAN CSV FIRST.";
+    return;
+  }
+
+  autoStartWhenFresh=false;
+  readSignal();
+  if(!el("message").innerText.startsWith("SIGNAL READ SUCCESSFULLY")){
+    el("algo").innerText="LOCKED – PLEASE CORRECT THE SIGNAL.";
+    return;
+  }
+
+  findContract();
+  if(!selectedContract){
+    el("algo").innerText="LOCKED – CONTRACT COULD NOT BE VERIFIED.";
+    return;
+  }
+
+  const validationError=validateTradingSetup();
+  if(validationError){
+    el("algo").innerText="LOCKED – "+validationError.toUpperCase();
+    return;
+  }
+  if(!isMarketOpenIST()){
+    el("algo").innerText="LOCKED – MARKET CLOSED (IST).";
+    return;
+  }
+
+  autoStartWhenFresh=true;
+  el("oneClickButton").disabled=true;
+  el("algo").innerText="ONE-CLICK REQUEST ACCEPTED – VERIFYING FRESH DHAN TICK...";
+  startLivePolling();
 }
 
 function startPaperLogic(){
@@ -914,6 +961,8 @@ trade.status="ACTIVE";
 
 /* STOP records a stopped trade without inventing an exit price */
 function stopAlgo(){
+  autoStartWhenFresh=false;
+  el("oneClickButton").disabled=false;
   if(paperTrade&&(paperTrade.status==="WAITING"||paperTrade.status==="ACTIVE")){
     const trade=paperTrade;
     trade.status="STOPPED";
