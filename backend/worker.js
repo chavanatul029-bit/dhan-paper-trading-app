@@ -137,6 +137,7 @@ export class DhanLive extends DurableObject {
           ok: true,
           status: saved.status || "tick_received",
           marketFeed: "connected",
+          streamSentAt: Date.now(),
           lastTick: saved.lastTick
         }));
       } else {
@@ -226,6 +227,7 @@ export class DhanLive extends DurableObject {
               ok: true,
               status: "tick_received",
               marketFeed: "connected",
+              streamSentAt: Date.now(),
               lastTick: tick
             });
             for (const browserSocket of this.ctx.getWebSockets(key)) {
