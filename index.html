@@ -163,6 +163,7 @@ input[type=file]{background:#334155}
 <strong>Paper Trade History</strong>
 <div id="paperTradeHistory" class="small">No completed or stopped trades yet.</div>
 <div class="history-actions">
+<button class="find" onclick="exportPaperHistoryBackup()">EXPORT PAPER HISTORY BACKUP</button>
 <button class="clear-history" onclick="clearPaperHistory()">CLEAR SAVED HISTORY</button>
 </div>
 <p class="small">History is saved in this browser on this device. Clearing browser site data may remove it.</p>
@@ -1044,6 +1045,34 @@ function settleStoppedTrade(index){
   savePaperData();
   updatePaperDisplay();
   el("algo").innerText="OLD PAPER TRADE RECORD MANUALLY SETTLED – NO P&L CALCULATED";
+}
+
+/* Export a non-destructive backup of this browser's saved paper history. */
+function exportPaperHistoryBackup(){
+  try{
+    const historyRaw=localStorage.getItem(STORAGE_KEY);
+    const activeRaw=localStorage.getItem(ACTIVE_TRADE_KEY);
+    const backup={
+      app:"Dhan Paper Trading App",
+      backupVersion:1,
+      exportedAt:new Date().toISOString(),
+      history:historyRaw?JSON.parse(historyRaw):[],
+      activeTrade:activeRaw?JSON.parse(activeRaw):null
+    };
+    if(!Array.isArray(backup.history)) throw new Error("Saved history format is invalid.");
+    const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement("a");
+    link.href=url;
+    link.download="dhan-paper-history-backup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    el("algo").innerText="HISTORY BACKUP EXPORTED – ORIGINAL HISTORY UNCHANGED";
+  }catch(error){
+    alert("History backup could not be exported: "+(error?.message||"Unknown error"));
+  }
 }
 
 function clearPaperHistory(){
