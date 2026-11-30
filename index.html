@@ -125,7 +125,9 @@ input[type=file]{background:#334155}
 <p>Live LTP: <strong id="liveLTP">--</strong></p>
 <p>Trade Time (IST): <strong id="liveTradeTime">--</strong></p>
 <p>Received At (IST): <strong id="liveReceivedAt">--</strong></p>
-<p>Data Age: <strong id="liveAge">--</strong></p>
+<p>Received Tick Age: <strong id="liveAge">--</strong></p>
+<p>Dhan Trade Age: <strong id="tradeAge">--</strong></p>
+<p>Freshness Lock Reason: <strong id="freshnessReason">--</strong></p>
 <p>WebSocket Delay (estimated): <strong id="streamDelay">--</strong></p>
 </div>
 <p class="small">Only authenticated Dhan feed ticks are displayed. Old/stale ticks are blocked from paper entries and target processing. Market hours: 09:20–15:15 IST, Monday–Friday.</p>
@@ -600,7 +602,27 @@ function updateLiveDisplay(status,connection,tick,ageText){
   el("liveLTP").innerText=tick&&Number.isFinite(Number(tick.ltp))?Number(tick.ltp).toFixed(2):"--";
   el("liveTradeTime").innerText=tick?formatIST(Number(tick.tradeTime)*1000):"--";
   el("liveReceivedAt").innerText=tick?formatIST(tick.receivedAt):"--";
-  el("liveAge").innerText=ageText||"--";
+
+  const receivedMs=tick?new Date(tick.receivedAt).getTime():NaN;
+  const tradeMs=tick?Number(tick.tradeTime)*1000:NaN;
+  const receiveAgeMs=Date.now()-receivedMs;
+  const tradeAgeMs=Date.now()-tradeMs;
+  el("liveAge").innerText=Number.isFinite(receiveAgeMs)?Math.max(0,Math.floor(receiveAgeMs))+" ms":"--";
+  el("tradeAge").innerText=Number.isFinite(tradeAgeMs)?Math.max(0,Math.floor(tradeAgeMs))+" ms":"--";
+
+  let reason="NONE – BOTH AGE CHECKS PASSED";
+  if(!tick) reason="NO TICK RECEIVED";
+  else if(!Number.isFinite(receivedMs)) reason="INVALID RECEIVED AT TIMESTAMP";
+  else if(receiveAgeMs < -250) reason="RECEIVED AT IS IN THE FUTURE";
+  else if(receiveAgeMs > LIVE_TICK_MAX_AGE_MS) reason="RECEIVED TICK OLDER THAN 1000 MS";
+  else if(!Number.isFinite(tradeMs)) reason="INVALID DHAN TRADE TIME";
+  else if(tradeAgeMs < -5000) reason="DHAN TRADE TIME IS IN THE FUTURE";
+  else if(tradeAgeMs > 15000) reason="DHAN TRADE TIME OLDER THAN 15 SECONDS";
+  else if(selectedContract && String(tick.securityId)!==String(selectedContract.securityId)) reason="TICK SECURITY ID DOES NOT MATCH SELECTED CONTRACT";
+  else if(selectedContract && tick.segment!==(selectedContract.index==="SENSEX"?"BSE_FNO":"NSE_FNO")) reason="TICK SEGMENT DOES NOT MATCH SELECTED CONTRACT";
+  else if(!isMarketOpenIST()) reason="MARKET CLOSED";
+  el("freshnessReason").innerText=reason;
+
   const delayEl=el("streamDelay");
   if(delayEl) delayEl.innerText=Number.isFinite(latestStreamDelayMs)?latestStreamDelayMs+" ms":"--";
 }
