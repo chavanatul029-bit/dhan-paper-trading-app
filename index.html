@@ -707,13 +707,15 @@ async function pollDhanLiveFeed(){
     const data=await response.json();
     if(!response.ok||!data.ok){
       consumeLiveFeedData({ok:false,status:data.status||response.status});
-      return;
+      return false;
     }
     consumeLiveFeedData(data);
+    return true;
   }catch(error){
     liveFeedFresh=false;
     updateLiveDisplay("BACKEND / NETWORK ERROR","NOT CONNECTED",null);
     refreshStartButton();
+    return false;
   }finally{
     liveFetchBusy=false;
   }
@@ -764,9 +766,9 @@ function startLivePolling(){
   stopLivePolling();
   if(!selectedContract) return;
   updateLiveDisplay("CONNECTING TO DHAN FEED","CONNECTING",null);
-  pollDhanLiveFeed().then(function(){
+  pollDhanLiveFeed().then(function(feedStarted){
     if(!selectedContract) return;
-    connectBrowserTickStream();
+    if(feedStarted) connectBrowserTickStream();
     if(livePollTimer===null) livePollTimer=setInterval(pollDhanLiveFeed,3000);
   });
   liveFreshnessTimer=setInterval(refreshTickFreshness,100);
