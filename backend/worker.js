@@ -2,8 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "https://chavanatul029-bit.github.io",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Max-Age": "86400"
 };
 
@@ -112,6 +112,62 @@ export class DhanLive extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+
+    // Private paper-history backup/sync. History is stored separately from live-feed state.
+    if (url.pathname === "/history") {
+      const suppliedKey = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!this.env.HISTORY_SYNC_KEY || suppliedKey !== this.env.HISTORY_SYNC_KEY) {
+        return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      }
+
+      const storageKey = "paperHistoryBackupV1";
+      if (request.method === "GET") {
+        const saved = await this.ctx.storage.get(storageKey);
+        return Response.json({ ok: true, data: saved || null });
+      }
+      if (request.method === "PUT") {
+        const length = Number(request.headers.get("Content-Length") || 0);
+        if (length > 1000000) return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
+        let incoming;
+        try { incoming = await request.json(); }
+        catch { return Response.json({ ok: false, error: "invalid_json" }, { status: 400 }); }
+        if (!incoming || incoming.backupVersion !== 1 || !Array.isArray(incoming.history) ||
+            !(incoming.activeTrade === null || (typeof incoming.activeTrade === "object" && !Array.isArray(incoming.activeTrade)))) {
+          return Response.json({ ok: false, error: "invalid_history_format" }, { status: 400 });
+        }
+        if (JSON.stringify(incoming).length > 1000000 || incoming.history.length > 5000) {
+          return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
+        }
+
+        const existing = await this.ctx.storage.get(storageKey);
+        const combined = existing ? [...existing.history] : [];
+        const seen = new Set(combined.map(item => JSON.stringify(item)));
+        for (const item of incoming.history) {
+          const signature = JSON.stringify(item);
+          if (!seen.has(signature)) { combined.push(item); seen.add(signature); }
+        }
+
+        let activeTrade = existing?.activeTrade || null;
+        if (incoming.activeTrade) {
+          if (!activeTrade || JSON.stringify(activeTrade) === JSON.stringify(incoming.activeTrade)) {
+            activeTrade = incoming.activeTrade;
+          } else {
+            return Response.json({ ok: false, error: "active_trade_conflict", message: "Different active paper trades exist locally and in cloud. Keep both backups and review before syncing." }, { status: 409 });
+          }
+        }
+
+        const saved = {
+          backupVersion: 1,
+          updatedAt: new Date().toISOString(),
+          history: combined,
+          activeTrade
+        };
+        await this.ctx.storage.put(storageKey, saved);
+        return Response.json({ ok: true, status: "history_saved", data: saved });
+      }
+      return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405 });
+    }
+
     const securityId = url.searchParams.get("securityId");
     const segment = url.searchParams.get("segment") || "NSE_FNO";
 
@@ -296,6 +352,13 @@ export default {
 
     if (url.pathname === "/health") {
       return corsResponse(Response.json({ ok: true, service: "Dhan Backend" }));
+    }
+
+    if (url.pathname === "/history") {
+      if (!["GET", "PUT"].includes(request.method)) return corsResponse(new Response("Method not allowed", { status: 405 }));
+      const id = env.DHAN_LIVE.idFromName("main");
+      const stub = env.DHAN_LIVE.get(id);
+      return corsResponse(await stub.fetch(request));
     }
 
     if (url.pathname === "/live" || url.pathname === "/stream") {
