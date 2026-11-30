@@ -163,6 +163,11 @@ input[type=file]{background:#334155}
 <strong>Paper Trade History</strong>
 <div id="paperTradeHistory" class="small">No completed or stopped trades yet.</div>
 <div class="history-actions">
+<button class="find" onclick="uploadPaperHistoryToCloud()">UPLOAD THIS DEVICE HISTORY TO CLOUD</button>
+<button class="find" onclick="downloadPaperHistoryFromCloud()">SYNC / DOWNLOAD CLOUD HISTORY</button>
+</div>
+<p class="small">Cloud history is protected by your Cloudflare Secret. Enter the sync key when asked; it is not saved in this app. First upload old history from the computer, then sync on mobile.</p>
+<div class="history-actions">
 <button class="find" onclick="exportPaperHistoryBackup()">EXPORT PAPER HISTORY BACKUP</button>
 <button class="clear-history" onclick="clearPaperHistory()">CLEAR SAVED HISTORY</button>
 </div>
@@ -1045,6 +1050,49 @@ function settleStoppedTrade(index){
   savePaperData();
   updatePaperDisplay();
   el("algo").innerText="OLD PAPER TRADE RECORD MANUALLY SETTLED – NO P&L CALCULATED";
+}
+
+async function requestHistorySyncKey(){
+  const key=prompt("Enter your HISTORY_SYNC_KEY. It is used only for this request and is not saved.");
+  if(!key) return null;
+  return key.trim();
+}
+
+async function uploadPaperHistoryToCloud(){
+  const key=await requestHistorySyncKey();
+  if(!key) return;
+  try{
+    const payload={app:"Dhan Paper Trading App",backupVersion:1,exportedAt:new Date().toISOString(),history:paperTradeHistory,activeTrade:paperTrade};
+    const response=await fetch(DHAN_WORKER_URL+"/history",{method:"PUT",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify(payload)});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(result.message||result.error||("HTTP "+response.status));
+    paperTradeHistory=result.data.history;
+    if(result.data.activeTrade) paperTrade=result.data.activeTrade;
+    savePaperData();updatePaperDisplay();
+    el("algo").innerText="CLOUD HISTORY BACKUP SUCCESSFUL – "+paperTradeHistory.length+" RECORDS";
+    alert("Cloud history saved successfully. Your local history and backup remain safe.");
+  }catch(error){alert("Cloud upload failed: "+(error?.message||"Network error")+". Check Worker deployment, internet and sync key.");}
+}
+
+async function downloadPaperHistoryFromCloud(){
+  const key=await requestHistorySyncKey();
+  if(!key) return;
+  try{
+    const response=await fetch(DHAN_WORKER_URL+"/history",{method:"GET",headers:{"Authorization":"Bearer "+key}});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(result.error||("HTTP "+response.status));
+    if(!result.data){alert("Cloud history is empty. First upload it from the computer that has your old history.");return;}
+    const cloudHistory=Array.isArray(result.data.history)?result.data.history:[];
+    const seen=new Set(paperTradeHistory.map(item=>JSON.stringify(item)));
+    for(const item of cloudHistory){const signature=JSON.stringify(item);if(!seen.has(signature)){paperTradeHistory.push(item);seen.add(signature);}}
+    if(result.data.activeTrade){
+      if(!paperTrade||JSON.stringify(paperTrade)===JSON.stringify(result.data.activeTrade)){paperTrade=result.data.activeTrade;}
+      else{savePaperData();updatePaperDisplay();alert("History records synced, but this device and cloud contain different active trades. Active trade was NOT overwritten. Please review both devices.");return;}
+    }
+    savePaperData();updatePaperDisplay();
+    el("algo").innerText="CLOUD HISTORY SYNCED – "+paperTradeHistory.length+" RECORDS";
+    alert("Cloud history synced successfully. Total records on this device: "+paperTradeHistory.length);
+  }catch(error){alert("Cloud download failed: "+(error?.message||"Network error")+". Check Worker deployment, internet and sync key.");}
 }
 
 /* Export a non-destructive backup of this browser's saved paper history. */
