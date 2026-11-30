@@ -124,6 +124,32 @@ export class DhanLive extends DurableObject {
 
     const key = `${segment}:${securityId}`;
 
+    // Browser-facing WebSocket stream. The app first calls /live to start
+    // the authenticated Dhan feed, then connects here to receive pushed ticks.
+    if (request.headers.get("Upgrade") === "websocket") {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server, [key]);
+      server.serializeAttachment({ key });
+      const saved = await this.ctx.storage.get("feedState");
+      if (saved?.lastTick) {
+        server.send(JSON.stringify({
+          ok: true,
+          status: saved.status || "tick_received",
+          marketFeed: "connected",
+          lastTick: saved.lastTick
+        }));
+      } else {
+        server.send(JSON.stringify({
+          ok: true,
+          status: "connected_waiting_for_tick",
+          marketFeed: "connected",
+          lastTick: null
+        }));
+      }
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
     if (this.upstream && this.upstream.readyState === WebSocket.OPEN && this.activeKey === key) {
       const saved = await this.ctx.storage.get("feedState");
       return Response.json({
@@ -185,16 +211,28 @@ export class DhanLive extends DurableObject {
             const tradeTime = data.getInt32(12, true);
             if (!Number.isFinite(ltp) || ltp <= 0) return;
 
-            await this.ctx.storage.put("feedState", {
+            const tick = {
+              securityId: String(receivedSecurityId),
+              segment,
+              ltp,
+              tradeTime,
+              receivedAt: new Date().toISOString()
+            };
+            const tickState = { status: "tick_received", lastTick: tick };
+            await this.ctx.storage.put("feedState", tickState);
+
+            // Push each genuine Dhan tick to connected app sessions.
+            const message = JSON.stringify({
+              ok: true,
               status: "tick_received",
-              lastTick: {
-                securityId: String(receivedSecurityId),
-                segment,
-                ltp,
-                tradeTime,
-                receivedAt: new Date().toISOString()
-              }
+              marketFeed: "connected",
+              lastTick: tick
             });
+            for (const browserSocket of this.ctx.getWebSockets(key)) {
+              if (browserSocket.readyState === WebSocket.OPEN) {
+                try { browserSocket.send(message); } catch {}
+              }
+            }
           }
 
           if (responseCode === 50) {
@@ -258,10 +296,14 @@ export default {
       return corsResponse(Response.json({ ok: true, service: "Dhan Backend" }));
     }
 
-    if (url.pathname === "/live") {
+    if (url.pathname === "/live" || url.pathname === "/stream") {
+      if (url.pathname === "/stream" && request.headers.get("Upgrade") !== "websocket") {
+        return corsResponse(new Response("WebSocket upgrade required", { status: 426 }));
+      }
       const id = env.DHAN_LIVE.idFromName("main");
       const stub = env.DHAN_LIVE.get(id);
-      return corsResponse(await stub.fetch(request));
+      const response = await stub.fetch(request);
+      return url.pathname === "/stream" ? response : corsResponse(response);
     }
 
     return corsResponse(new Response("Dhan Backend Ready"));
