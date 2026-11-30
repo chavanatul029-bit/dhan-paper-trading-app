@@ -534,7 +534,7 @@ function updatePaperHistoryDisplay(){
           ? "--" : escapeHTML(trade.entryPrice);
 
       const pnl=Number(trade.profitLoss ?? trade.realizedPnL ?? 0);
-      const pnlText=Number.isFinite(pnl) ? pnl.toFixed(2) : "--";
+      const pnlText=trade.pnlNotCalculated ? "N/A" : (Number.isFinite(pnl) ? pnl.toFixed(2) : "--");
 
       html+='<tr>'+
         '<td>'+escapeHTML(trade.entryDateTime||"--")+'</td>'+
@@ -548,13 +548,16 @@ function updatePaperHistoryDisplay(){
         '<td>'+escapeHTML(trade.totalQty??"--")+'</td>'+
         '<td>'+escapeHTML(trade.remainingQty??"--")+'</td>'+
         '<td>'+pnlText+'</td>'+
-        '<td>'+escapeHTML(trade.reason||"--")+'</td>'+
+        '<td>'+escapeHTML(trade.reason||"--")+
+          (trade.status==="STOPPED" && Number(trade.remainingQty)>0 && trade.entryPrice!==null && trade.entryPrice!==undefined
+            ? ' <button type="button" class="clear-history" onclick="settleStoppedTrade('+paperTradeHistory.indexOf(trade)+')">MANUAL SETTLE</button>' : '')+
+          '</td>'+
         '</tr>';
     });
   }
 
   html+='</table></div>'+
-    '<p class="small">For STOPPED trades, remaining quantity has not been exited or valued. P&amp;L shows realized partial exits only.</p>';
+    '<p class="small">STOPPED trades with remaining quantity are not exited. Use MANUAL SETTLE only to close the record without an exit price; P&amp;L will show N/A.</p>';
 
   box.innerHTML=html;
 }
@@ -976,6 +979,24 @@ function stopAlgo(){
     updatePaperDisplay();
   }
   el("algo").innerText="STOPPED";
+}
+
+/* Close a previously stopped trade record without inventing an exit price or P&L. */
+function settleStoppedTrade(index){
+  const trade=paperTradeHistory[index];
+  if(!trade || trade.status!=="STOPPED" || Number(trade.remainingQty)<=0 ||
+     trade.entryPrice===null || trade.entryPrice===undefined) return;
+  const qty=Number(trade.remainingQty);
+  if(!confirm("Close this stopped paper-trade record by manual settlement? Remaining quantity "+qty+" will be marked settled, with no exit price and P&L shown as N/A. This does not place a broker order.")) return;
+  trade.status="CLOSED – MANUAL SETTLEMENT";
+  trade.remainingQty=0;
+  trade.profitLoss=null;
+  trade.pnlNotCalculated=true;
+  trade.reason="MANUAL SETTLEMENT – P&L NOT CALCULATED";
+  trade.tradeDateTime=new Date().toLocaleString("en-IN");
+  savePaperData();
+  updatePaperDisplay();
+  el("algo").innerText="OLD PAPER TRADE RECORD MANUALLY SETTLED – NO P&L CALCULATED";
 }
 
 function clearPaperHistory(){
