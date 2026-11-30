@@ -197,6 +197,7 @@ let liveFreshnessTimer = null;
 let latestStreamDelayMs = null;
 let autoStartWhenFresh = false;
 const LIVE_TICK_MAX_AGE_MS = 1000;
+const RECEIVE_CLOCK_FUTURE_TOLERANCE_MS = 2000; // Allow up to 2 seconds of browser/Worker clock skew.
 
 function el(id){ return document.getElementById(id); }
 
@@ -616,7 +617,7 @@ function updateLiveDisplay(status,connection,tick,ageText){
   let reason="NONE – BOTH AGE CHECKS PASSED";
   if(!tick) reason="NO TICK RECEIVED";
   else if(!Number.isFinite(receivedMs)) reason="INVALID RECEIVED AT TIMESTAMP";
-  else if(receiveAgeMs < -250) reason="RECEIVED AT IS IN THE FUTURE";
+  else if(receiveAgeMs < -RECEIVE_CLOCK_FUTURE_TOLERANCE_MS) reason="RECEIVED AT IS IN THE FUTURE";
   else if(receiveAgeMs > LIVE_TICK_MAX_AGE_MS) reason="RECEIVED TICK OLDER THAN 1000 MS";
   else if(!Number.isFinite(tradeMs)) reason="INVALID DHAN TRADE TIME";
   else if(tradeAgeMs < -5000) reason="DHAN TRADE TIME IS IN THE FUTURE";
@@ -666,7 +667,7 @@ function refreshTickFreshness(){
   const ageMs=Date.now()-receivedMs;
   const tradeMs=Number(latestLiveTick.tradeTime)*1000;
   const tradeAge=(Date.now()-tradeMs)/1000;
-  const stillFresh=Number.isFinite(ageMs)&&ageMs>=-250&&ageMs<=LIVE_TICK_MAX_AGE_MS&&
+  const stillFresh=Number.isFinite(ageMs)&&ageMs>=-RECEIVE_CLOCK_FUTURE_TOLERANCE_MS&&ageMs<=LIVE_TICK_MAX_AGE_MS&&
     Number.isFinite(tradeAge)&&tradeAge>=-5&&tradeAge<=15;
   liveFeedFresh=stillFresh;
   if(!stillFresh){
@@ -696,7 +697,7 @@ function consumeLiveFeedData(data){
   const receiveAgeMs=Date.now()-receivedMs;
   const tradeAge=(Date.now()-tradeMs)/1000;
   const fresh=Boolean(correctContract&&Number.isFinite(Number(tick.ltp))&&Number(tick.ltp)>0&&
-    Number.isFinite(receivedMs)&&receiveAgeMs>=-250&&receiveAgeMs<=LIVE_TICK_MAX_AGE_MS&&
+    Number.isFinite(receivedMs)&&receiveAgeMs>=-RECEIVE_CLOCK_FUTURE_TOLERANCE_MS&&receiveAgeMs<=LIVE_TICK_MAX_AGE_MS&&
     Number.isFinite(tradeMs)&&tradeAge>=-5&&tradeAge<=15);
 
   if(!correctContract){
