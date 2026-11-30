@@ -187,6 +187,9 @@ let liveFetchBusy = false;
 let liveFeedFresh = false;
 let latestLiveTick = null;
 let lastProcessedTickKey = "";
+let liveSocket = null;
+let liveFreshnessTimer = null;
+const LIVE_TICK_MAX_AGE_MS = 1000;
 
 function el(id){ return document.getElementById(id); }
 
@@ -610,9 +613,88 @@ function refreshStartButton(){
 
 function stopLivePolling(){
   if(livePollTimer!==null){ clearInterval(livePollTimer); livePollTimer=null; }
+  if(liveFreshnessTimer!==null){ clearInterval(liveFreshnessTimer); liveFreshnessTimer=null; }
+  if(liveSocket){
+    const socket=liveSocket;
+    liveSocket=null;
+    try{ socket.close(); }catch(error){}
+  }
   liveFeedFresh=false;
   latestLiveTick=null;
   lastProcessedTickKey="";
+}
+
+function refreshTickFreshness(){
+  if(!latestLiveTick){
+    liveFeedFresh=false;
+    refreshStartButton();
+    return;
+  }
+  const receivedMs=new Date(latestLiveTick.receivedAt).getTime();
+  const ageMs=Date.now()-receivedMs;
+  const tradeMs=Number(latestLiveTick.tradeTime)*1000;
+  const tradeAge=(Date.now()-tradeMs)/1000;
+  const stillFresh=Number.isFinite(ageMs)&&ageMs>=-250&&ageMs<=LIVE_TICK_MAX_AGE_MS&&
+    Number.isFinite(tradeAge)&&tradeAge>=-5&&tradeAge<=15;
+  liveFeedFresh=stillFresh;
+  if(!stillFresh){
+    updateLiveDisplay("STALE TICK – PAPER ENTRY BLOCKED","CONNECTED",latestLiveTick,
+      Number.isFinite(ageMs)?Math.max(0,Math.floor(ageMs))+" ms":"--");
+  }else{
+    updateLiveDisplay("FRESH DHAN LIVE TICK","CONNECTED",latestLiveTick,
+      Math.max(0,Math.floor(ageMs))+" ms");
+  }
+  refreshStartButton();
+}
+
+function consumeLiveFeedData(data){
+  if(!data||!data.ok){
+    liveFeedFresh=false;
+    latestLiveTick=null;
+    updateLiveDisplay("DHAN FEED ERROR: "+(data?.status||"unknown"),"NOT CONNECTED",null);
+    refreshStartButton();
+    return;
+  }
+
+  const tick=data.lastTick||null;
+  const segment=selectedContract?.index==="SENSEX"?"BSE_FNO":"NSE_FNO";
+  const correctContract=tick&&String(tick.securityId)===String(selectedContract?.securityId)&&tick.segment===segment;
+  const receivedMs=tick?new Date(tick.receivedAt).getTime():NaN;
+  const tradeMs=tick?Number(tick.tradeTime)*1000:NaN;
+  const receiveAgeMs=Date.now()-receivedMs;
+  const tradeAge=(Date.now()-tradeMs)/1000;
+  const fresh=Boolean(correctContract&&Number.isFinite(Number(tick.ltp))&&Number(tick.ltp)>0&&
+    Number.isFinite(receivedMs)&&receiveAgeMs>=-250&&receiveAgeMs<=LIVE_TICK_MAX_AGE_MS&&
+    Number.isFinite(tradeMs)&&tradeAge>=-5&&tradeAge<=15);
+
+  if(!correctContract){
+    liveFeedFresh=false;
+    latestLiveTick=null;
+    updateLiveDisplay("WAITING FOR SELECTED CONTRACT TICK",data.marketFeed||"CONNECTED",tick);
+    refreshStartButton();
+    return;
+  }
+
+  latestLiveTick=tick;
+  liveFeedFresh=fresh;
+
+  if(!isMarketOpenIST()){
+    liveFeedFresh=false;
+    updateLiveDisplay("MARKET CLOSED – PAPER ENTRY DISABLED",data.marketFeed||"CONNECTED",tick,
+      Number.isFinite(receiveAgeMs)?Math.max(0,Math.floor(receiveAgeMs))+" ms":"--");
+  }else if(!fresh){
+    updateLiveDisplay("STALE TICK – PAPER ENTRY BLOCKED",data.marketFeed||"CONNECTED",tick,
+      Number.isFinite(receiveAgeMs)?Math.max(0,Math.floor(receiveAgeMs))+" ms":"--");
+  }else{
+    updateLiveDisplay("FRESH DHAN LIVE TICK",data.marketFeed||"CONNECTED",tick,
+      Math.max(0,Math.floor(receiveAgeMs))+" ms");
+    const tickKey=String(tick.receivedAt)+"|"+String(tick.tradeTime)+"|"+String(tick.ltp);
+    if(paperTrade&&tickKey!==lastProcessedTickKey){
+      lastProcessedTickKey=tickKey;
+      processLiveLTP(Number(tick.ltp));
+    }
+  }
+  refreshStartButton();
 }
 
 async function pollDhanLiveFeed(){
@@ -624,45 +706,12 @@ async function pollDhanLiveFeed(){
     const response=await fetch(url,{method:"GET",cache:"no-store"});
     const data=await response.json();
     if(!response.ok||!data.ok){
-      liveFeedFresh=false;
-      latestLiveTick=null;
-      updateLiveDisplay("DHAN FEED ERROR: "+(data.status||response.status),"NOT CONNECTED",null);
-      refreshStartButton();
+      consumeLiveFeedData({ok:false,status:data.status||response.status});
       return;
     }
-
-    const tick=data.lastTick||null;
-    const correctContract=tick&&String(tick.securityId)===String(selectedContract.securityId)&&tick.segment===segment;
-    const tradeMs=tick?Number(tick.tradeTime)*1000:NaN;
-    const receivedMs=tick?new Date(tick.receivedAt).getTime():NaN;
-    const now=Date.now();
-    const tradeAge=(now-tradeMs)/1000;
-    const receiveAge=(now-receivedMs)/1000;
-    const fresh=Boolean(correctContract&&Number.isFinite(Number(tick.ltp))&&Number(tick.ltp)>0&&
-      Number.isFinite(tradeMs)&&Number.isFinite(receivedMs)&&tradeAge>=-5&&tradeAge<=15&&receiveAge>=-5&&receiveAge<=15);
-    liveFeedFresh=fresh;
-    latestLiveTick=fresh?tick:null;
-
-    if(!isMarketOpenIST()){
-      updateLiveDisplay("MARKET CLOSED – PAPER ENTRY DISABLED",data.marketFeed||"CONNECTED",tick,
-        Number.isFinite(tradeAge)?Math.max(0,Math.floor(tradeAge))+" sec":"--");
-    }else if(!correctContract){
-      updateLiveDisplay("WAITING FOR SELECTED CONTRACT TICK",data.marketFeed||"CONNECTED",tick);
-    }else if(!fresh){
-      updateLiveDisplay("STALE TICK – PAPER ENTRY BLOCKED",data.marketFeed||"CONNECTED",tick,
-        Number.isFinite(tradeAge)?Math.max(0,Math.floor(tradeAge))+" sec":"--");
-    }else{
-      updateLiveDisplay("FRESH DHAN LIVE TICK",data.marketFeed||"CONNECTED",tick,Math.max(0,Math.floor(tradeAge))+" sec");
-      const tickKey=String(tick.receivedAt)+"|"+String(tick.tradeTime)+"|"+String(tick.ltp);
-      if(paperTrade&&tickKey!==lastProcessedTickKey){
-        lastProcessedTickKey=tickKey;
-        processLiveLTP(Number(tick.ltp));
-      }
-    }
-    refreshStartButton();
+    consumeLiveFeedData(data);
   }catch(error){
     liveFeedFresh=false;
-    latestLiveTick=null;
     updateLiveDisplay("BACKEND / NETWORK ERROR","NOT CONNECTED",null);
     refreshStartButton();
   }finally{
@@ -670,12 +719,57 @@ async function pollDhanLiveFeed(){
   }
 }
 
+function connectBrowserTickStream(){
+  if(!selectedContract||!window.WebSocket) return;
+  const segment=selectedContract.index==="SENSEX"?"BSE_FNO":"NSE_FNO";
+  const streamUrl=DHAN_WORKER_URL.replace(/^https:/,"wss:").replace(/^http:/,"ws:")+
+    "/stream?segment="+encodeURIComponent(segment)+"&securityId="+encodeURIComponent(selectedContract.securityId);
+  try{
+    const socket=new WebSocket(streamUrl);
+    liveSocket=socket;
+    socket.onopen=function(){
+      if(liveSocket!==socket) return;
+      updateLiveDisplay("DHAN STREAM CONNECTED – WAITING FOR TICK","WEBSOCKET CONNECTED",latestLiveTick);
+      if(livePollTimer!==null){ clearInterval(livePollTimer); livePollTimer=null; }
+    };
+    socket.onmessage=function(event){
+      if(liveSocket!==socket) return;
+      try{ consumeLiveFeedData(JSON.parse(event.data)); }
+      catch(error){ console.log("Invalid live stream message"); }
+    };
+    socket.onerror=function(){
+      if(liveSocket===socket){
+        liveFeedFresh=false;
+        updateLiveDisplay("WEBSOCKET ERROR – FALLBACK CHECK ACTIVE","FALLBACK",latestLiveTick);
+        refreshStartButton();
+      }
+    };
+    socket.onclose=function(){
+      if(liveSocket!==socket) return;
+      liveSocket=null;
+      liveFeedFresh=false;
+      if(selectedContract&&livePollTimer===null){
+        pollDhanLiveFeed();
+        livePollTimer=setInterval(pollDhanLiveFeed,3000);
+      }
+      refreshStartButton();
+    };
+  }catch(error){
+    liveSocket=null;
+    if(livePollTimer===null) livePollTimer=setInterval(pollDhanLiveFeed,3000);
+  }
+}
+
 function startLivePolling(){
   stopLivePolling();
   if(!selectedContract) return;
   updateLiveDisplay("CONNECTING TO DHAN FEED","CONNECTING",null);
-  pollDhanLiveFeed();
-  livePollTimer=setInterval(pollDhanLiveFeed,3000);
+  pollDhanLiveFeed().then(function(){
+    if(!selectedContract) return;
+    connectBrowserTickStream();
+    if(livePollTimer===null) livePollTimer=setInterval(pollDhanLiveFeed,3000);
+  });
+  liveFreshnessTimer=setInterval(refreshTickFreshness,100);
 }
 
 function startPaperLogic(){
