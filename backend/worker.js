@@ -74,7 +74,7 @@ export class DhanLive extends DurableObject {
   }
 
   async getAccessToken() {
-    const saved = await this.ctx.storage.get("dhanAccessToken");
+    const saved = /** @type {any} */ (await this.ctx.storage.get("dhanAccessToken"));
     if (saved?.token && saved?.reuseUntil > Date.now() + 60000) {
       return saved.token;
     }
@@ -122,7 +122,7 @@ export class DhanLive extends DurableObject {
 
       const storageKey = "paperHistoryBackupV1";
       if (request.method === "GET") {
-        const saved = await this.ctx.storage.get(storageKey);
+        const saved = /** @type {any} */ (await this.ctx.storage.get(storageKey));
         return Response.json({ ok: true, data: saved || null });
       }
       if (request.method === "PUT") {
@@ -139,7 +139,7 @@ export class DhanLive extends DurableObject {
           return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
         }
 
-        const existing = await this.ctx.storage.get(storageKey);
+        const existing = /** @type {any} */ (await this.ctx.storage.get(storageKey));
         const combined = existing ? [...existing.history] : [];
         const seen = new Set(combined.map(item => JSON.stringify(item)));
         for (const item of incoming.history) {
@@ -187,7 +187,7 @@ export class DhanLive extends DurableObject {
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server, [key]);
       server.serializeAttachment({ key });
-      const saved = await this.ctx.storage.get("feedState");
+      const saved = /** @type {any} */ (await this.ctx.storage.get("feedState"));
       if (saved?.lastTick) {
         server.send(JSON.stringify({
           ok: true,
@@ -208,7 +208,7 @@ export class DhanLive extends DurableObject {
     }
 
     if (this.upstream && this.upstream.readyState === WebSocket.OPEN && this.activeKey === key) {
-      const saved = await this.ctx.storage.get("feedState");
+      const saved = /** @type {any} */ (await this.ctx.storage.get("feedState"));
       return Response.json({
         ok: true,
         status: saved?.status || "connected",
