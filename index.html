@@ -122,6 +122,8 @@ input[type=file]{background:#334155}
 <h3>4. Market Data</h3>
 <p class="status" id="feedStatus">CONTRACT NOT VERIFIED</p>
 <div class="quantity">
+<p>Device Internet: <strong id="networkStatus">CHECKING</strong></p>
+<p id="recoveryNote" class="small">Connection recovery status will appear here.</p>
 <p>Feed: <strong id="feedConnection">NOT CONNECTED</strong></p>
 <p>Live LTP: <strong id="liveLTP">--</strong></p>
 <p>Trade Time (IST): <strong id="liveTradeTime">--</strong></p>
@@ -196,6 +198,9 @@ let liveSocket = null;
 let liveFreshnessTimer = null;
 let latestStreamDelayMs = null;
 let autoStartWhenFresh = false;
+let networkReconnectTimer = null;
+let reconnectAttempts = 0;
+let recoveryPending = false;
 const LIVE_TICK_MAX_AGE_MS = 1000;
 const RECEIVE_CLOCK_FUTURE_TOLERANCE_MS = 2000; // Allow up to 2 seconds of browser/Worker clock skew.
 
@@ -646,6 +651,7 @@ function refreshStartButton(){
 
 function stopLivePolling(){
   if(livePollTimer!==null){ clearInterval(livePollTimer); livePollTimer=null; }
+  if(networkReconnectTimer!==null){ clearTimeout(networkReconnectTimer); networkReconnectTimer=null; }
   if(liveFreshnessTimer!==null){ clearInterval(liveFreshnessTimer); liveFreshnessTimer=null; }
   if(liveSocket){
     const socket=liveSocket;
@@ -724,10 +730,15 @@ function consumeLiveFeedData(data){
   }else{
     updateLiveDisplay("FRESH DHAN LIVE TICK",data.marketFeed||"CONNECTED",tick,
       Math.max(0,Math.floor(receiveAgeMs))+" ms");
+    el("networkStatus").innerText="ONLINE";
     const tickKey=String(tick.receivedAt)+"|"+String(tick.tradeTime)+"|"+String(tick.ltp);
     if(paperTrade&&tickKey!==lastProcessedTickKey){
       lastProcessedTickKey=tickKey;
       processLiveLTP(Number(tick.ltp));
+      if(recoveryPending){
+        el("recoveryNote").innerText="RECONNECTED: current fresh tick processed. Price movements during the connection gap cannot be confirmed from the latest tick alone.";
+        recoveryPending=false;
+      }
     }
     if(autoStartWhenFresh&&!paperTrade){
       autoStartWhenFresh=false;
@@ -740,12 +751,20 @@ function consumeLiveFeedData(data){
 
 async function pollDhanLiveFeed(){
   if(liveFetchBusy||!selectedContract) return;
+  if(!navigator.onLine){
+    liveFeedFresh=false;
+    el("networkStatus").innerText="OFFLINE – CHECK MOBILE DATA / WI-FI";
+    updateLiveDisplay("DEVICE INTERNET OFFLINE – PAPER PROCESSING PAUSED","OFFLINE",null);
+    refreshStartButton();
+    return false;
+  }
   liveFetchBusy=true;
   try{
     const segment=selectedContract.index==="SENSEX"?"BSE_FNO":"NSE_FNO";
     const url=DHAN_WORKER_URL+"/live?segment="+encodeURIComponent(segment)+"&securityId="+encodeURIComponent(selectedContract.securityId);
     const response=await fetch(url,{method:"GET",cache:"no-store"});
     const data=await response.json();
+    el("networkStatus").innerText="ONLINE";
     if(!response.ok||!data.ok){
       consumeLiveFeedData({ok:false,status:data.status||response.status});
       return false;
@@ -754,7 +773,9 @@ async function pollDhanLiveFeed(){
     return true;
   }catch(error){
     liveFeedFresh=false;
-    updateLiveDisplay("BACKEND / NETWORK ERROR","NOT CONNECTED",null);
+    el("networkStatus").innerText=navigator.onLine?"NETWORK / BACKEND ERROR":"OFFLINE – CHECK MOBILE DATA / WI-FI";
+    recoveryPending=Boolean(paperTrade);
+    updateLiveDisplay("BACKEND / NETWORK ERROR – PAPER PROCESSING PAUSED","NOT CONNECTED",null);
     refreshStartButton();
     return false;
   }finally{
@@ -762,8 +783,20 @@ async function pollDhanLiveFeed(){
   }
 }
 
+function scheduleStreamReconnect(){
+  if(networkReconnectTimer!==null||!selectedContract) return;
+  const delay=Math.min(30000,Math.max(3000,3000*Math.pow(2,reconnectAttempts)));
+  reconnectAttempts=Math.min(reconnectAttempts+1,4);
+  networkReconnectTimer=setTimeout(function(){
+    networkReconnectTimer=null;
+    if(!selectedContract||!navigator.onLine) return;
+    if(liveSocket&&liveSocket.readyState===WebSocket.OPEN) return;
+    connectBrowserTickStream();
+  },delay);
+}
+
 function connectBrowserTickStream(){
-  if(!selectedContract||!window.WebSocket) return;
+  if(!selectedContract||!window.WebSocket||!navigator.onLine) return;
   const segment=selectedContract.index==="SENSEX"?"BSE_FNO":"NSE_FNO";
   const streamUrl=DHAN_WORKER_URL.replace(/^https:/,"wss:").replace(/^http:/,"ws:")+
     "/stream?segment="+encodeURIComponent(segment)+"&securityId="+encodeURIComponent(selectedContract.securityId);
@@ -772,6 +805,9 @@ function connectBrowserTickStream(){
     liveSocket=socket;
     socket.onopen=function(){
       if(liveSocket!==socket) return;
+      reconnectAttempts=0;
+      if(networkReconnectTimer!==null){ clearTimeout(networkReconnectTimer); networkReconnectTimer=null; }
+      el("networkStatus").innerText="ONLINE";
       updateLiveDisplay("DHAN STREAM CONNECTED – WAITING FOR TICK","WEBSOCKET CONNECTED",latestLiveTick);
       if(livePollTimer!==null){ clearInterval(livePollTimer); livePollTimer=null; }
     };
@@ -788,8 +824,10 @@ function connectBrowserTickStream(){
     socket.onerror=function(){
       if(liveSocket===socket){
         liveFeedFresh=false;
+        recoveryPending=Boolean(paperTrade);
         updateLiveDisplay("WEBSOCKET ERROR – FALLBACK CHECK ACTIVE","FALLBACK",latestLiveTick);
         refreshStartButton();
+        scheduleStreamReconnect();
       }
     };
     socket.onclose=function(){
@@ -800,17 +838,26 @@ function connectBrowserTickStream(){
         pollDhanLiveFeed();
         livePollTimer=setInterval(pollDhanLiveFeed,3000);
       }
+      recoveryPending=Boolean(paperTrade);
+      scheduleStreamReconnect();
       refreshStartButton();
     };
   }catch(error){
     liveSocket=null;
     if(livePollTimer===null) livePollTimer=setInterval(pollDhanLiveFeed,3000);
+    scheduleStreamReconnect();
   }
 }
 
 function startLivePolling(){
   stopLivePolling();
   if(!selectedContract) return;
+  if(!navigator.onLine){
+    el("networkStatus").innerText="OFFLINE – CHECK MOBILE DATA / WI-FI";
+    updateLiveDisplay("DEVICE INTERNET OFFLINE – WAITING FOR CONNECTION","OFFLINE",null);
+    return;
+  }
+  el("networkStatus").innerText="ONLINE – CONNECTING";
   updateLiveDisplay("CONNECTING TO DHAN FEED","CONNECTING",null);
   pollDhanLiveFeed().then(function(feedStarted){
     if(!selectedContract) return;
@@ -1016,6 +1063,33 @@ el("lots").addEventListener("input",function(){ updateQuantitySummary(); refresh
 ["mode","entryMin","entryMax","sl","t1","t2","t3"].forEach(id=>{
   el(id).addEventListener("input",refreshStartButton);
   el(id).addEventListener("change",refreshStartButton);
+});
+
+window.addEventListener("offline",function(){
+  liveFeedFresh=false;
+  recoveryPending=Boolean(paperTrade);
+  el("networkStatus").innerText="OFFLINE – CHECK MOBILE DATA / WI-FI";
+  el("recoveryNote").innerText="Internet disconnected. Paper target/SL processing is paused until a fresh Dhan tick returns.";
+  updateLiveDisplay("DEVICE INTERNET OFFLINE – PAPER PROCESSING PAUSED","OFFLINE",null);
+  refreshStartButton();
+});
+
+window.addEventListener("online",function(){
+  recoveryPending=Boolean(paperTrade);
+  el("networkStatus").innerText="ONLINE – RECONNECTING DHAN FEED";
+  el("recoveryNote").innerText="Internet restored. Waiting for a fresh authenticated Dhan tick.";
+  if(selectedContract) startLivePolling();
+});
+
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible"&&selectedContract){
+    const tickAge=latestLiveTick?Date.now()-new Date(latestLiveTick.receivedAt).getTime():Infinity;
+    if(!liveSocket||liveSocket.readyState!==WebSocket.OPEN||!Number.isFinite(tickAge)||tickAge>LIVE_TICK_MAX_AGE_MS){
+      recoveryPending=Boolean(paperTrade);
+      el("recoveryNote").innerText="App resumed. Rechecking internet and reconnecting the Dhan feed.";
+      startLivePolling();
+    }
+  }
 });
 
 if("serviceWorker" in navigator){
