@@ -165,6 +165,9 @@ input[type=file]{background:#334155}
 <div class="history-actions">
 <button class="find" onclick="uploadPaperHistoryToCloud()">UPLOAD THIS DEVICE HISTORY TO CLOUD</button>
 <button class="find" onclick="downloadPaperHistoryFromCloud()">SYNC / DOWNLOAD CLOUD HISTORY</button>
+<button class="find" onclick="enableActiveTradeSync()">CONNECT ACTIVE TRADE CLOUD SYNC</button>
+<button class="clear-history" onclick="disableActiveTradeSync()">DISCONNECT ACTIVE TRADE SYNC</button>
+<p class="small" id="activeSyncStatus">Active Trade Sync: DISCONNECTED. Connect separately on each device.</p>
 </div>
 <p class="small">Cloud history is protected by your Cloudflare Secret. Enter the sync key when asked; it is not saved in this app. First upload old history from the computer, then sync on mobile.</p>
 <div class="history-actions">
@@ -195,6 +198,15 @@ let selectedContract = null;
 let paperTrade = null;
 let paperTradeHistory = [];
 const DHAN_WORKER_URL = "https://dhan-paper-backend-2026.chavanatul029.workers.dev";
+let activeSyncKey = null; // Kept only in this page session; never written to browser storage.
+let activeSyncRevision = 0;
+let activeSyncLastSnapshot = "null";
+let activeSyncDeviceId = (globalThis.crypto?.randomUUID ? crypto.randomUUID() : "browser-"+Date.now()+"-"+Math.random().toString(36).slice(2));
+let activeSyncPollTimer = null;
+let activeSyncPushTimer = null;
+let activeSyncBusy = false;
+let activeSyncApplyingRemote = false;
+let activeSyncConflict = false;
 let livePollTimer = null;
 let liveFetchBusy = false;
 let liveFeedFresh = false;
@@ -222,6 +234,7 @@ function savePaperData(){
     localStorage.setItem(STORAGE_KEY, JSON.stringify(paperTradeHistory));
     if(paperTrade) localStorage.setItem(ACTIVE_TRADE_KEY, JSON.stringify(paperTrade));
     else localStorage.removeItem(ACTIVE_TRADE_KEY);
+    if(activeSyncKey && !activeSyncApplyingRemote && !activeSyncConflict) scheduleActiveTradePush();
   }catch(error){
     console.error("Could not save paper trade data:", error);
     el("csvStatus").innerText = "Warning: Browser storage is unavailable or full. History may not persist.";
@@ -1052,6 +1065,160 @@ function settleStoppedTrade(index){
   el("algo").innerText="OLD PAPER TRADE RECORD MANUALLY SETTLED – NO P&L CALCULATED";
 }
 
+/* Active-trade sync: session-only key + revision-checked cloud updates. */
+function activeTradeSnapshot(){ return JSON.stringify(paperTrade || null); }
+
+function setActiveSyncStatus(message){
+  const status=el("activeSyncStatus");
+  if(status) status.innerText="Active Trade Sync: "+message;
+}
+
+function stopActiveSyncTimers(){
+  if(activeSyncPollTimer) clearInterval(activeSyncPollTimer);
+  if(activeSyncPushTimer) clearTimeout(activeSyncPushTimer);
+  activeSyncPollTimer=null;
+  activeSyncPushTimer=null;
+}
+
+function disableActiveTradeSync(){
+  stopActiveSyncTimers();
+  activeSyncKey=null;
+  activeSyncConflict=false;
+  setActiveSyncStatus("DISCONNECTED. Session key cleared from memory.");
+}
+
+function activeSyncConflictNotice(message, cloudTrade){
+  activeSyncConflict=true;
+  stopActiveSyncTimers();
+  const cloudSummary=cloudTrade ? ("Cloud trade status: "+cloudTrade.status+", security ID: "+cloudTrade.securityId+".") : "Cloud has no active trade.";
+  setActiveSyncStatus("CONFLICT – PAUSED. Neither version was overwritten.");
+  alert(message+" "+cloudSummary+" Local and cloud data are preserved. Disconnect, review both devices, then reconnect only after resolving the difference.");
+}
+
+async function activeSyncRequest(method, body){
+  const response=await fetch(DHAN_WORKER_URL+"/active-trade",{
+    method,
+    headers:{
+      "Authorization":"Bearer "+activeSyncKey,
+      ...(body?{"Content-Type":"application/json"}:{})
+    },
+    ...(body?{body:JSON.stringify(body)}:{})
+  });
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok){
+    const error=new Error(result.error||("HTTP "+response.status));
+    error.result=result;
+    error.status=response.status;
+    throw error;
+  }
+  return result.data;
+}
+
+async function pushActiveTradeNow(){
+  if(!activeSyncKey || activeSyncBusy || activeSyncConflict || document.visibilityState!=="visible") return;
+  activeSyncBusy=true;
+  try{
+    const localSnapshot=activeTradeSnapshot();
+    if(localSnapshot===activeSyncLastSnapshot) return;
+    const saved=await activeSyncRequest("PUT",{
+      expectedRevision:activeSyncRevision,
+      activeTrade:paperTrade,
+      deviceId:activeSyncDeviceId
+    });
+    activeSyncRevision=saved.revision;
+    activeSyncLastSnapshot=JSON.stringify(saved.activeTrade || null);
+    setActiveSyncStatus("CONNECTED – revision "+activeSyncRevision+", syncing while this page is open.");
+  }catch(error){
+    if(error.status===409){
+      activeSyncConflictNotice("Another device changed the active trade at the same time. Sync has paused to prevent overwriting.",error.result?.data?.activeTrade||null);
+    }else{
+      setActiveSyncStatus("NETWORK ERROR – will retry when connection returns.");
+    }
+  }finally{
+    activeSyncBusy=false;
+  }
+}
+
+function scheduleActiveTradePush(){
+  if(!activeSyncKey || activeSyncConflict) return;
+  if(activeSyncPushTimer) clearTimeout(activeSyncPushTimer);
+  activeSyncPushTimer=setTimeout(pushActiveTradeNow,500);
+}
+
+async function pollActiveTradeCloud(){
+  if(!activeSyncKey || activeSyncBusy || activeSyncConflict || document.visibilityState!=="visible") return;
+  activeSyncBusy=true;
+  try{
+    const remote=await activeSyncRequest("GET");
+    if(remote.revision===activeSyncRevision) return;
+    const remoteSnapshot=JSON.stringify(remote.activeTrade || null);
+    const localSnapshot=activeTradeSnapshot();
+    if(remoteSnapshot===localSnapshot){
+      activeSyncRevision=remote.revision;
+      activeSyncLastSnapshot=remoteSnapshot;
+      setActiveSyncStatus("CONNECTED – revision "+activeSyncRevision+".");
+      return;
+    }
+    if(localSnapshot===activeSyncLastSnapshot){
+      activeSyncApplyingRemote=true;
+      paperTrade=remote.activeTrade || null;
+      savePaperData();
+      updatePaperDisplay();
+      activeSyncApplyingRemote=false;
+      activeSyncRevision=remote.revision;
+      activeSyncLastSnapshot=remoteSnapshot;
+      setActiveSyncStatus("UPDATED FROM CLOUD – revision "+activeSyncRevision+".");
+      return;
+    }
+    activeSyncConflictNotice("This device and cloud both have different active-trade changes. No version was overwritten.",remote.activeTrade||null);
+  }catch(error){
+    setActiveSyncStatus("TEMPORARILY OFFLINE – reconnecting automatically.");
+  }finally{
+    activeSyncApplyingRemote=false;
+    activeSyncBusy=false;
+  }
+}
+
+async function enableActiveTradeSync(){
+  if(activeSyncKey){setActiveSyncStatus("ALREADY CONNECTED – revision "+activeSyncRevision+".");return;}
+  const key=prompt("Enter your HISTORY_SYNC_KEY. It will stay only in this open app session and will not be saved.");
+  if(!key || !key.trim()) return;
+  activeSyncKey=key.trim();
+  try{
+    const remote=await activeSyncRequest("GET");
+    const remoteTrade=remote.activeTrade || null;
+    const localSnapshot=activeTradeSnapshot();
+    const remoteSnapshot=JSON.stringify(remoteTrade);
+    activeSyncRevision=remote.revision;
+    if(localSnapshot==="null" && remoteTrade){
+      activeSyncApplyingRemote=true;
+      paperTrade=remoteTrade;
+      savePaperData();
+      updatePaperDisplay();
+      activeSyncApplyingRemote=false;
+      activeSyncLastSnapshot=remoteSnapshot;
+    }else if(localSnapshot!=="null" && !remoteTrade){
+      activeSyncLastSnapshot="null";
+      await pushActiveTradeNow();
+      if(activeSyncConflict) return;
+    }else if(localSnapshot!==remoteSnapshot){
+      activeSyncConflictNotice("Local and cloud contain different active trades. Nothing was overwritten.",remoteTrade);
+      return;
+    }else{
+      activeSyncLastSnapshot=localSnapshot;
+    }
+    if(activeSyncConflict) return;
+    activeSyncPollTimer=setInterval(pollActiveTradeCloud,5000);
+    setActiveSyncStatus("CONNECTED – revision "+activeSyncRevision+". Syncs while this page is visible.");
+    await pollActiveTradeCloud();
+  }catch(error){
+    activeSyncKey=null;
+    activeSyncApplyingRemote=false;
+    setActiveSyncStatus("CONNECTION FAILED – check internet, Worker deployment and sync key.");
+    alert("Active Trade Sync connection failed: "+(error?.message||"Network error"));
+  }
+}
+
 async function requestHistorySyncKey(){
   const key=prompt("Enter your HISTORY_SYNC_KEY. It is used only for this request and is not saved.");
   if(!key) return null;
@@ -1159,6 +1326,9 @@ window.addEventListener("online",function(){
 });
 
 document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible" && activeSyncKey && !activeSyncConflict){
+    pollActiveTradeCloud();
+  }
   if(document.visibilityState==="visible"&&selectedContract){
     const tickAge=latestLiveTick?Date.now()-new Date(latestLiveTick.receivedAt).getTime():Infinity;
     if(!liveSocket||liveSocket.readyState!==WebSocket.OPEN||!Number.isFinite(tickAge)||tickAge>LIVE_TICK_MAX_AGE_MS){
