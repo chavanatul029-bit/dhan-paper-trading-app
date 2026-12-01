@@ -115,7 +115,7 @@ export class DhanLive extends DurableObject {
 
     // Revision-checked active paper-trade sync shared by browser sessions.
     if (url.pathname === "/active-trade") {
-      const suppliedKey = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const suppliedKey = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!this.env.HISTORY_SYNC_KEY || suppliedKey !== this.env.HISTORY_SYNC_KEY) {
         return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
       }
