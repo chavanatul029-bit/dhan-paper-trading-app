@@ -1132,7 +1132,8 @@ async function pushActiveTradeNow(){
     if(error.status===409){
       activeSyncConflictNotice("Another device changed the active trade at the same time. Sync has paused to prevent overwriting.",error.result?.data?.activeTrade||null);
     }else{
-      setActiveSyncStatus("NETWORK ERROR – will retry when connection returns.");
+      setActiveSyncStatus("NETWORK ERROR – retrying in a few seconds.");
+      setTimeout(()=>{ if(activeSyncKey && !activeSyncConflict) scheduleActiveTradePush(); },5000);
     }
   }finally{
     activeSyncBusy=false;
@@ -1150,9 +1151,12 @@ async function pollActiveTradeCloud(){
   activeSyncBusy=true;
   try{
     const remote=await activeSyncRequest("GET");
-    if(remote.revision===activeSyncRevision) return;
     const remoteSnapshot=JSON.stringify(remote.activeTrade || null);
     const localSnapshot=activeTradeSnapshot();
+    if(remote.revision===activeSyncRevision){
+      if(localSnapshot!==activeSyncLastSnapshot) scheduleActiveTradePush();
+      return;
+    }
     if(remoteSnapshot===localSnapshot){
       activeSyncRevision=remote.revision;
       activeSyncLastSnapshot=remoteSnapshot;
