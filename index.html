@@ -332,49 +332,100 @@ function clearSelectedContract(message){
   refreshStartButton();
 }
 
-function loadCSV(){
-  const file=el("csvFile").files[0];
-  if(!file){ el("csvStatus").innerText="Please select the Dhan CSV file first."; return; }
-  if(file.size>100*1024*1024){ el("csvStatus").innerText="File is too large for this version."; return; }
+const CONTRACT_DB_NAME="dhanPaperContractCache";
+const CONTRACT_STORE_NAME="contracts";
+const CONTRACT_CACHE_KEY="officialDhanCsvV1";
 
-  el("csvStatus").innerText="Reading CSV file. Please wait...";
+function openContractDB(){
+  return new Promise((resolve,reject)=>{
+    if(!("indexedDB" in window)){reject(new Error("This browser does not support local CSV storage."));return;}
+    const request=indexedDB.open(CONTRACT_DB_NAME,1);
+    request.onupgradeneeded=function(){const db=request.result;if(!db.objectStoreNames.contains(CONTRACT_STORE_NAME)) db.createObjectStore(CONTRACT_STORE_NAME);};
+    request.onsuccess=function(){resolve(request.result);};
+    request.onerror=function(){reject(request.error || new Error("Could not open local CSV storage."));};
+  });
+}
+
+async function saveContractFile(file){
+  const db=await openContractDB();
+  try{
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction(CONTRACT_STORE_NAME,"readwrite");
+      tx.objectStore(CONTRACT_STORE_NAME).put({blob:file,name:file.name,lastModified:file.lastModified||0,savedAt:Date.now()},CONTRACT_CACHE_KEY);
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error("CSV save was cancelled."));
+    });
+  }finally{db.close();}
+  try{if(navigator.storage && navigator.storage.persist) await navigator.storage.persist();}catch(e){}
+}
+
+async function getSavedContractFile(){
+  const db=await openContractDB();
+  try{
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction(CONTRACT_STORE_NAME,"readonly");
+      const req=tx.objectStore(CONTRACT_STORE_NAME).get(CONTRACT_CACHE_KEY);
+      req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);
+    });
+  }finally{db.close();}
+}
+
+function formatContractDate(timestamp){
+  if(!timestamp)return "Date not available";
+  return new Date(timestamp).toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+}
+
+function parseAndLoadContractCSV(text,fileName,dateLabel){
   contractRows=[];
+  const rawRows=parseCSV(text);
+  if(rawRows.length<2) throw new Error("CSV has no contract rows.");
+  const headers=rawRows[0].map(h=>String(h).trim().replace(/^\\uFEFF/,""));
+  const required=["SEM_SMST_SECURITY_ID","SEM_LOT_UNITS","SEM_EXPIRY_DATE","SEM_STRIKE_PRICE","SEM_OPTION_TYPE","SEM_EXPIRY_FLAG","SEM_TRADING_SYMBOL"];
+  const missing=required.filter(h=>!headers.includes(h));
+  if(missing.length) throw new Error("Missing CSV columns: "+missing.join(", "));
+  const indexes={};headers.forEach((h,i)=>indexes[h]=i);
+  for(let i=1;i<rawRows.length;i++){
+    const values=rawRows[i];if(values.length<headers.length)continue;
+    const obj={};required.forEach(h=>obj[h]=values[indexes[h]] ?? "");
+    obj.SEM_EXM_EXCH_ID=values[indexes["SEM_EXM_EXCH_ID"]] ?? "";
+    obj.SEM_SEGMENT=values[indexes["SEM_SEGMENT"]] ?? "";
+    contractRows.push(obj);
+  }
+  el("csvStatus").innerText="CSV LOADED SUCCESSFULLY\\nTotal rows read: "+contractRows.length.toLocaleString("en-IN")+"\\nFile: "+fileName+"\\nCSV file date: "+dateLabel;
+  el("contractResult").innerText="CSV loaded. Now find your contract.";
+  updateQuantitySummary();
+}
+
+async function loadCSV(){
+  const file=el("csvFile").files[0];
+  if(!file){el("csvStatus").innerText="Please select the Dhan CSV file first.";return;}
+  if(file.size>100*1024*1024){el("csvStatus").innerText="File is too large for this version.";return;}
+  el("csvStatus").innerText="Reading CSV file. Please wait...";
   clearSelectedContract("CSV loading. Find your contract after loading.");
-
   const reader=new FileReader();
-  reader.onload=function(event){
+  reader.onload=async function(event){
     try{
-      const rawRows=parseCSV(event.target.result);
-      if(rawRows.length<2) throw new Error("CSV has no contract rows.");
-
-      const headers=rawRows[0].map(h=>String(h).trim().replace(/^\uFEFF/,""));
-      const required=["SEM_SMST_SECURITY_ID","SEM_LOT_UNITS","SEM_EXPIRY_DATE","SEM_STRIKE_PRICE","SEM_OPTION_TYPE","SEM_EXPIRY_FLAG","SEM_TRADING_SYMBOL"];
-      const missing=required.filter(h=>!headers.includes(h));
-      if(missing.length) throw new Error("Missing CSV columns: "+missing.join(", "));
-
-      const indexes={};
-      headers.forEach((h,i)=>indexes[h]=i);
-      for(let i=1;i<rawRows.length;i++){
-        const values=rawRows[i];
-        if(values.length<headers.length) continue;
-        const obj={};
-        required.forEach(h=>obj[h]=values[indexes[h]] ?? "");
-        obj.SEM_EXM_EXCH_ID=values[indexes["SEM_EXM_EXCH_ID"]] ?? "";
-        obj.SEM_SEGMENT=values[indexes["SEM_SEGMENT"]] ?? "";
-        contractRows.push(obj);
-      }
-
-      el("csvStatus").innerText="CSV LOADED SUCCESSFULLY\nTotal rows read: "+contractRows.length.toLocaleString("en-IN")+"\nFile: "+file.name;
-      el("contractResult").innerText="CSV loaded. Now find your contract.";
-      updateQuantitySummary();
+      parseAndLoadContractCSV(event.target.result,file.name,formatContractDate(file.lastModified));
+      try{await saveContractFile(file);el("csvStatus").innerText+="\\nSaved on this device. Next time it will load automatically.";}
+      catch(storageError){el("csvStatus").innerText+="\\nWarning: automatic local saving failed. Keep the CSV file for next time.";}
     }catch(error){
-      contractRows=[];
-      clearSelectedContract("CSV could not be verified.");
-      el("csvStatus").innerText="CSV ERROR: "+error.message;
+      contractRows=[];clearSelectedContract("CSV could not be verified.");el("csvStatus").innerText="CSV ERROR: "+error.message;
     }
   };
-  reader.onerror=function(){ el("csvStatus").innerText="Could not read this file. Please try again."; };
+  reader.onerror=function(){el("csvStatus").innerText="Could not read this file. Please try again.";};
   reader.readAsText(file);
+}
+
+async function restoreSavedContractCSV(){
+  try{
+    const saved=await getSavedContractFile();
+    if(!saved || !saved.blob)return;
+    el("csvStatus").innerText="Restoring saved Dhan CSV from this device...";
+    const csvText=await saved.blob.text();
+    parseAndLoadContractCSV(csvText,saved.name||"Saved Dhan CSV",formatContractDate(saved.lastModified||saved.savedAt));
+    el("csvStatus").innerText+="\\nAutomatically restored from this device. Upload a newer official CSV only when you want to refresh contract data.";
+  }catch(error){
+    el("csvStatus").innerText="Saved CSV could not be restored: "+error.message+"\\nPlease upload the official Dhan CSV again.";
+  }
 }
 
 function getUnderlying(row){
@@ -1355,6 +1406,7 @@ if("serviceWorker" in navigator){
 loadPaperData();
 updatePaperDisplay();
 refreshStartButton();
+restoreSavedContractCSV();
 </script>
 </body>
 </html>
