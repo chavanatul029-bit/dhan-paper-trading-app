@@ -113,6 +113,52 @@ export class DhanLive extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
 
+    // Revision-checked active paper-trade sync shared by browser sessions.
+    if (url.pathname === "/active-trade") {
+      const suppliedKey = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!this.env.HISTORY_SYNC_KEY || suppliedKey !== this.env.HISTORY_SYNC_KEY) {
+        return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+      }
+      const storageKey = "activePaperTradeSyncV1";
+      if (request.method === "GET") {
+        const saved = /** @type {any} */ (await this.ctx.storage.get(storageKey));
+        return Response.json({ ok: true, data: saved || { revision: 0, activeTrade: null, updatedAt: null } });
+      }
+      if (request.method === "PUT") {
+        let incoming;
+        try { incoming = await request.json(); }
+        catch { return Response.json({ ok: false, error: "invalid_json" }, { status: 400 }); }
+        if (!incoming || !Number.isInteger(incoming.expectedRevision) || incoming.expectedRevision < 0 ||
+            !(incoming.activeTrade === null || (typeof incoming.activeTrade === "object" && !Array.isArray(incoming.activeTrade) &&
+              ["WAITING", "ACTIVE"].includes(incoming.activeTrade.status)))) {
+          return Response.json({ ok: false, error: "invalid_active_trade_sync_format" }, { status: 400 });
+        }
+        if (JSON.stringify(incoming).length > 100000) {
+          return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
+        }
+        const outcome = await this.ctx.storage.transaction(async txn => {
+          const current = /** @type {any} */ (await txn.get(storageKey)) ||
+            { revision: 0, activeTrade: null, updatedAt: null };
+          if (current.revision !== incoming.expectedRevision) {
+            return { conflict: true, current };
+          }
+          const saved = {
+            revision: current.revision + 1,
+            activeTrade: incoming.activeTrade,
+            updatedAt: new Date().toISOString(),
+            updatedBy: String(incoming.deviceId || "browser").slice(0, 80)
+          };
+          await txn.put(storageKey, saved);
+          return { conflict: false, saved };
+        });
+        if (outcome.conflict) {
+          return Response.json({ ok: false, error: "active_trade_revision_conflict", data: outcome.current }, { status: 409 });
+        }
+        return Response.json({ ok: true, status: "active_trade_saved", data: outcome.saved });
+      }
+      return Response.json({ ok: false, error: "method_not_allowed" }, { status: 405 });
+    }
+
     // Private paper-history backup/sync. History is stored separately from live-feed state.
     if (url.pathname === "/history") {
       const suppliedKey = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
@@ -354,7 +400,7 @@ export default {
       return corsResponse(Response.json({ ok: true, service: "Dhan Backend" }));
     }
 
-    if (url.pathname === "/history") {
+    if (url.pathname === "/active-trade" || url.pathname === "/history") {
       if (!["GET", "PUT"].includes(request.method)) return corsResponse(new Response("Method not allowed", { status: 405 }));
       const id = env.DHAN_LIVE.idFromName("main");
       const stub = env.DHAN_LIVE.get(id);
