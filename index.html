@@ -56,6 +56,12 @@ input[type=file]{background:#334155}
 }
 .history-actions{display:flex;gap:8px;flex-wrap:wrap}
 .clear-history{background:#475569;color:white}
+
+.telegram-item{background:#0f172a;border:1px solid #475569;border-radius:9px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
+.telegram-meta{color:#94a3b8;font-size:12px;line-height:1.5;margin-bottom:7px}
+.telegram-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+.telegram-empty{color:#94a3b8;font-size:13px;padding:10px 0}
+.telegram-count{color:#42d6a4;font-weight:bold}
 </style>
 </head>
 <body>
@@ -185,6 +191,25 @@ input[type=file]{background:#334155}
 <p>At T3: Exit remaining 25%.</p>
 <p class="small">For exact 50/25/25 lot allocation, total lots must be a multiple of 4.</p>
 </div>
+<div class="card" id="telegramSignalsCard">
+<h3>8. Telegram Signals – New Messages</h3>
+<p class="small">Latest signals received from the selected Finobulls channels. This screen is read-only: loading a signal does not start a Paper Trade.</p>
+<div class="history-actions">
+<button class="find" onclick="loadTelegramSignals()">REFRESH TELEGRAM SIGNALS</button>
+<button class="clear-history" onclick="clearTelegramSyncKey()">CLEAR TELEGRAM KEY FROM THIS SESSION</button>
+</div>
+<p id="telegramSignalsStatus" class="result">Not loaded yet.</p>
+<div id="telegramSignalsList" class="telegram-empty">Press REFRESH TELEGRAM SIGNALS to load.</div>
+</div>
+
+<div class="card" id="telegramArchiveCard">
+<h3>9. 24-Hour Telegram History Archive</h3>
+<p class="small">Historical messages are shown for review only. They are never sent to the Paper Trade engine.</p>
+<button class="find" onclick="loadTelegramArchive()">REFRESH 24-HOUR ARCHIVE</button>
+<p id="telegramArchiveStatus" class="result">Not loaded yet.</p>
+<div id="telegramArchiveList" class="telegram-empty">Press REFRESH 24-HOUR ARCHIVE to load.</div>
+</div>
+
 <p class="small">No real broker orders are placed. This is a paper-trading interface only.</p>
 </div>
 
@@ -199,6 +224,7 @@ let paperTrade = null;
 let paperTradeHistory = [];
 const DHAN_WORKER_URL = "https://dhan-paper-backend-2026.chavanatul029.workers.dev";
 let activeSyncKey = null; // Kept only in this page session; never written to browser storage.
+let telegramSyncKey = null; // Session only; never saved in browser storage.
 let activeSyncRevision = 0;
 let activeSyncLastSnapshot = "null";
 let activeSyncDeviceId = (globalThis.crypto?.randomUUID ? crypto.randomUUID() : "browser-"+Date.now()+"-"+Math.random().toString(36).slice(2));
@@ -1440,6 +1466,107 @@ if("serviceWorker" in navigator){
       console.log("Service Worker Error:",error);
     });
   });
+}
+
+/* Telegram read-only views. These functions never call the paper-trade engine. */
+async function telegramGet(path){
+  if(!telegramSyncKey){
+    const entered=prompt("Enter your TELEGRAM_SYNC_KEY. It stays only in this open app session and is not saved.");
+    if(!entered||!entered.trim()) throw new Error("Telegram key was not entered.");
+    telegramSyncKey=entered.trim();
+  }
+  const response=await fetch(DHAN_WORKER_URL+path,{
+    method:"GET",
+    cache:"no-store",
+    headers:{"Authorization":"Bearer "+telegramSyncKey,"Accept":"application/json"}
+  });
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok||payload.ok===false){
+    if(response.status===401||response.status===403) telegramSyncKey=null;
+    throw new Error(payload.error||payload.message||("HTTP "+response.status));
+  }
+  return payload;
+}
+
+function clearTelegramSyncKey(){
+  telegramSyncKey=null;
+  el("telegramSignalsStatus").innerText="Telegram key cleared from this page session.";
+  el("telegramArchiveStatus").innerText="Telegram key cleared from this page session.";
+}
+
+function telegramArray(payload,keys){
+  for(const key of keys){
+    if(Array.isArray(payload?.[key])) return payload[key];
+    if(Array.isArray(payload?.data?.[key])) return payload.data[key];
+  }
+  return [];
+}
+
+function telegramDate(record){
+  const value=record?.messageDate||record?.date||record?.createdAt||record?.receivedAt||record?.timestamp;
+  if(!value) return "Date not supplied";
+  const d=new Date(value);
+  return Number.isFinite(d.getTime())?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):String(value);
+}
+
+function telegramSignalDetails(record){
+  const s=record?.signal&&typeof record.signal==="object"?record.signal:record;
+  const symbol=s?.symbol||[s?.index,s?.strike,s?.option].filter(Boolean).join(" ");
+  let entry="";
+  if(s?.entry&&typeof s.entry==="object"){
+    entry=s.entry.type==="BUY ABOVE"
+      ?"BUY ABOVE "+(s.entry.price??s.entry.value??"")
+      :(s.entry.type||"BUYING RANGE")+" "+(s.entry.low??"")+" - "+(s.entry.high??"");
+  }else if(s?.entry!==undefined) entry=String(s.entry);
+  const targets=Array.isArray(s?.targets)?s.targets.join(", "):"";
+  const sl=s?.stopLoss??s?.sl;
+  return [symbol,entry,targets?"Targets: "+targets:"",sl!==undefined?"SL: "+sl:""].filter(Boolean).join(" | ");
+}
+
+function renderTelegramItems(containerId,items,kind){
+  const box=el(containerId);
+  if(!items.length){
+    box.innerHTML='<div class="telegram-empty">No '+(kind==="signal"?"signals":"archive messages")+' returned by the server.</div>';
+    return;
+  }
+  const shown=items.slice(-100).reverse();
+  box.innerHTML=shown.map(record=>{
+    const channel=record.channelId??record.channel_id??"";
+    const messageId=record.messageId??record.message_id??"";
+    const rootId=record.rootMessageId??record.root_message_id??"";
+    const meta=[telegramDate(record),channel?"Channel: "+channel:"",messageId?"Message: "+messageId:"",rootId?"Root: "+rootId:""].filter(Boolean).join(" | ");
+    const body=kind==="signal"
+      ?(telegramSignalDetails(record)||record.text||record.message||JSON.stringify(record,null,2))
+      :(record.text??record.message??record.messageText??record.rawText??JSON.stringify(record,null,2));
+    return '<div class="telegram-item"><div class="telegram-meta">'+escapeHTML(meta)+'</div><div class="telegram-body">'+escapeHTML(body)+'</div></div>';
+  }).join("");
+  if(items.length>shown.length){
+    box.innerHTML+='<p class="telegram-empty">Showing latest '+shown.length+' of '+items.length+' records.</p>';
+  }
+}
+
+async function loadTelegramSignals(){
+  el("telegramSignalsStatus").innerText="Loading latest Telegram signals...";
+  try{
+    const payload=await telegramGet("/telegram-signal");
+    const items=telegramArray(payload,["signals","items"]);
+    renderTelegramItems("telegramSignalsList",items,"signal");
+    el("telegramSignalsStatus").innerText="Loaded "+items.length+" signal record(s). Read-only; no Paper Trade was started.";
+  }catch(error){
+    el("telegramSignalsStatus").innerText="Could not load Telegram signals: "+(error?.message||"Network error");
+  }
+}
+
+async function loadTelegramArchive(){
+  el("telegramArchiveStatus").innerText="Loading 24-hour Telegram archive...";
+  try{
+    const payload=await telegramGet("/telegram-archive");
+    const items=telegramArray(payload,["messages","archive","items"]);
+    renderTelegramItems("telegramArchiveList",items,"archive");
+    el("telegramArchiveStatus").innerText="Loaded "+items.length+" archived message(s). Historical archive is read-only; no Paper Trade was started.";
+  }catch(error){
+    el("telegramArchiveStatus").innerText="Could not load Telegram archive: "+(error?.message||"Network error");
+  }
 }
 
 /* Restore locally saved history and active paper-trade state */
