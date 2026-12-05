@@ -218,6 +218,17 @@ input[type=file]{background:#334155}
 <p class="status">AUTOMATIC TELEGRAM ENTRY: NOT ENABLED YET</p>
 </div>
 </div>
+<div class="card" id="multiTradePreviewCard">
+<h3>9. Multiple Active Trades – Preview Engine</h3>
+<p class="small">The isolated multi-trade rules engine is loaded for preview review. The existing single-trade automation remains unchanged and is not connected to this engine yet.</p>
+<div class="quantity">
+<p>Engine file: <strong id="multiTradeEngineStatus">CHECKING</strong></p>
+<p>Multi-contract live feed: <strong>NOT CONNECTED</strong></p>
+<p>Multiple-trade Cloud Sync: <strong>NOT CONNECTED</strong></p>
+<p>Telegram automatic entry: <strong>DISABLED</strong></p>
+</div>
+<p class="status">SAFE PREVIEW ONLY – DO NOT USE FOR LIVE OR PAPER ENTRIES YET.</p>
+</div>
 <div class="card" id="telegramSignalsCard">
 <h3>9. Telegram Signals – New Messages</h3>
 <p class="small">Latest signals received from the selected Finobulls channels. This screen is read-only: loading a signal does not start a Paper Trade.</p>
@@ -240,6 +251,7 @@ input[type=file]{background:#334155}
 <p class="small">No real broker orders are placed. This is a paper-trading interface only.</p>
 </div>
 
+<script src="./multi_trade_engine.preview.js"></script>
 <script>
 "use strict";
 
@@ -1595,6 +1607,9 @@ async function loadTelegramArchive(){
     el("telegramArchiveStatus").innerText="Could not load Telegram archive: "+(error?.message||"Network error");
   }
 }
+
+/* Multi-trade preview engine load check; this does not activate trading. */
+if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";
 
 /* Restore locally saved history and active paper-trade state */
 loadPaperData();
