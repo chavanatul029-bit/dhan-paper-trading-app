@@ -1,0 +1,51 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+require("../multi_trade_engine.preview.js");
+require("../multi_trade_feed.preview.js");
+const Engine=globalThis.DhanMultiTradeEngine;
+class FakeWebSocket{
+  static instances=[];
+  constructor(url){this.url=url;this.readyState=0;FakeWebSocket.instances.push(this);}
+  close(){this.readyState=3;if(this.onclose)this.onclose();}
+  sendMessage(data){if(this.onmessage)this.onmessage({data:JSON.stringify(data)});}
+}
+function makeTrade(strike,securityId){
+  return Engine.createTrade({
+    contract:{index:"NIFTY",expiry:"2026-12-10",option:"CE",strike,securityId,segment:"NSE_FNO",lotSize:65},
+    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:1
+  });
+}
+test("opens one independent WebSocket per waiting/active contract",()=>{
+  FakeWebSocket.instances=[];
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket});
+  const count=manager.start([makeTrade(26000,"111"),makeTrade(26100,"222")],"https://preview-worker.workers.dev");
+  assert.equal(count,2);
+  assert.equal(manager.connectionCount,2);
+  assert.match(FakeWebSocket.instances[0].url,/securityId=111/);
+  assert.match(FakeWebSocket.instances[1].url,/securityId=222/);
+  manager.stop();
+  assert.equal(manager.connectionCount,0);
+});
+test("a contract tick updates only the matching trade",()=>{
+  FakeWebSocket.instances=[];
+  let latest=[],events=[];
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine,WebSocketImpl:FakeWebSocket,onUpdate:(trades,result)=>{latest=trades;events=result;}
+  });
+  const first=makeTrade(26000,"111"),second=makeTrade(26100,"222");
+  manager.start([first,second],"https://preview-worker.workers.dev");
+  const now=Date.now();
+  FakeWebSocket.instances[0].sendMessage({lastTick:{
+    securityId:"111",segment:"NSE_FNO",ltp:103,
+    receivedAt:new Date(now).toISOString(),tradeTime:Math.floor(now/1000)
+  }});
+  assert.equal(latest[0].status,"ACTIVE");
+  assert.equal(latest[1].status,"WAITING");
+  assert.equal(events.length,1);
+  manager.stop();
+});
+test("refuses production or non-HTTPS feed URLs",()=>{
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket});
+  assert.throws(()=>manager.start([makeTrade(26000,"111")],"https://dhan-paper-backend-2026.chavanatul029.workers.dev"),/candidate URL/);
+  assert.throws(()=>manager.start([makeTrade(26000,"111")],"http://preview-worker.workers.dev"),/candidate URL/);
+});
