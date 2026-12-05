@@ -17,9 +17,7 @@
       String(contract.index).trim().toUpperCase().replace(/\s+/g, " "),
       String(contract.expiry),
       String(contract.option).trim().toUpperCase(),
-      String(contract.strike),
-      String(contract.securityId),
-      String(contract.segment || (String(contract.index).toUpperCase() === "SENSEX" ? "BSE_FNO" : "NSE_FNO"))
+      String(contract.strike)
     ].join("|");
   }
 
