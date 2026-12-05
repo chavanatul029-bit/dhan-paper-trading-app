@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="mr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Dhan Paper Preview — Read Only</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:16px;background:#101827;color:#f8fafc;font:15px Arial,sans-serif}
+main{max-width:760px;margin:auto}h1{font-size:24px;color:#42d6a4}h2{font-size:18px;margin:0 0 12px}
+.card{background:#1c293b;border:1px solid #334155;border-radius:12px;padding:16px;margin:14px 0}
+p,.muted{color:#cbd5e1;line-height:1.5}.muted{font-size:13px}
+label{display:block;margin:12px 0 6px;color:#cbd5e1}
+input,select{width:100%;padding:12px;border:1px solid #475569;border-radius:8px;background:#0f172a;color:white;font-size:16px}
+button{border:0;border-radius:8px;padding:12px 16px;margin:10px 8px 0 0;background:#2563eb;color:white;font-weight:bold;cursor:pointer}
+button.secondary{background:#475569}button:disabled{opacity:.5}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1220;padding:12px;border-radius:8px;color:#bbf7d0;min-height:44px}
+.status{font-weight:bold;color:#fbbf24}.ok{color:#42d6a4}.err{color:#fca5a5}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px;border-bottom:1px solid #475569;text-align:left}
+</style>
+</head>
+<body>
+<main>
+<h1>Dhan Paper Trading — Preview</h1>
+<p><b>READ ONLY | PAPER TESTING | NO REAL ORDERS</b></p>
+<p class="muted">ही स्वतंत्र Preview चाचणी आहे. Production Worker वापरला जात नाही. या पानावर फक्त GET requests आहेत; कोणताही trade create/update होत नाही.</p>
+
+<section class="card">
+<h2>1. Dhan Market Feed — GET only</h2>
+<label for="segment">Segment</label>
+<select id="segment"><option value="NSE_FNO">NSE_FNO</option><option value="BSE_FNO">BSE_FNO</option></select>
+<label for="securityId">Security ID (Dhan CSV मधून)</label>
+<input id="securityId" inputmode="numeric" value="58679">
+<button id="feedBtn">CHECK FEED</button>
+<p id="feedStatus" class="status">Not checked</p>
+<pre id="feedOutput">Feed response will appear here.</pre>
+</section>
+
+<section class="card">
+<h2>2. Multiple Active Trades — Read-only GET</h2>
+<p class="muted">HISTORY_SYNC_KEY फक्त या पानाच्या उघड्या session च्या memory मध्ये वापरली जाईल. ती browser storage मध्ये save केली जात नाही.</p>
+<label for="syncKey">HISTORY_SYNC_KEY</label>
+<input id="syncKey" type="password" autocomplete="off" placeholder="Paste key here — never share it">
+<button id="activeBtn">READ ACTIVE TRADES</button>
+<button id="clearBtn" class="secondary">CLEAR KEY</button>
+<p id="activeStatus" class="status">Not checked</p>
+<div id="activeSummary" class="muted">No data loaded.</div>
+<pre id="activeOutput">Active-trades response will appear here.</pre>
+</section>
+
+<section class="card">
+<h2>3. Safety status</h2>
+<p class="ok">✓ Preview Worker URL only</p>
+<p class="ok">✓ GET only — no PUT or POST</p>
+<p class="ok">✓ No broker order-placement feature</p>
+<p class="ok">✓ Key is not written to localStorage/sessionStorage</p>
+<p class="muted">टीप: हा read-only API test dashboard आहे. यात अजून पूर्ण multi-trade entry/exit engine किंवा Telegram auto-entry जोडलेले नाही.</p>
+</section>
+</main>
+<script>
+"use strict";
+const PREVIEW_WORKER = "https://dhan-paper-preview-multi.chavanatul029.workers.dev";
+const el = id => document.getElementById(id);
+el("feedBtn").addEventListener("click", async () => {
+  const segment=el("segment").value;
+  const securityId=el("securityId").value.trim();
+  if(!/^\d+$/.test(securityId)){el("feedStatus").textContent="Enter a numeric Security ID.";return;}
+  el("feedBtn").disabled=true;
+  el("feedStatus").textContent="Checking Preview feed…";
+  try{
+    const url=PREVIEW_WORKER+"/live?segment="+encodeURIComponent(segment)+"&securityId="+encodeURIComponent(securityId);
+    const response=await fetch(url,{method:"GET",cache:"no-store"});
+    const data=await response.json();
+    el("feedOutput").textContent=JSON.stringify(data,null,2);
+    el("feedStatus").textContent=response.ok?"Feed endpoint responded (inspect tick status below).":"HTTP "+response.status;
+    el("feedStatus").className=response.ok?"status ok":"status err";
+  }catch(error){
+    el("feedStatus").textContent="Request failed: "+error.message;
+    el("feedStatus").className="status err";
+  }finally{el("feedBtn").disabled=false;}
+});
+el("activeBtn").addEventListener("click", async () => {
+  const key=el("syncKey").value.trim();
+  if(!key){el("activeStatus").textContent="Enter HISTORY_SYNC_KEY first.";return;}
+  el("activeBtn").disabled=true;
+  el("activeStatus").textContent="Reading active trades (GET only)…";
+  try{
+    const response=await fetch(PREVIEW_WORKER+"/active-trades",{
+      method:"GET",cache:"no-store",headers:{"Authorization":"Bearer "+key}
+    });
+    const data=await response.json();
+    el("activeOutput").textContent=JSON.stringify(data,null,2);
+    if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+    const trades=data?.data?.activeTrades||[];
+    el("activeSummary").textContent="Revision: "+(data.data?.revision??"—")+" | Active trade records: "+trades.length;
+    el("activeStatus").textContent="Read successful.";
+    el("activeStatus").className="status ok";
+  }catch(error){
+    el("activeStatus").textContent="Read failed: "+error.message;
+    el("activeStatus").className="status err";
+  }finally{el("activeBtn").disabled=false;}
+});
+el("clearBtn").addEventListener("click",()=>{
+  el("syncKey").value="";
+  el("activeOutput").textContent="Key cleared from this page field.";
+  el("activeSummary").textContent="No data loaded.";
+  el("activeStatus").textContent="Key cleared.";
+  el("activeStatus").className="status";
+});
+window.addEventListener("pagehide",()=>{el("syncKey").value="";});
+</script>
+</body>
+</html>
