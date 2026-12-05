@@ -28,6 +28,11 @@ function premium() {
   });
 }
 
+test("normalizes whitespace in contract names for duplicate protection", () => {
+  const spaced = { ...contract, index: "  NIFTY   " };
+  const normalized = { ...contract, index: "NIFTY" };
+  assert.equal(engine.contractKey(spaced), engine.contractKey(normalized));
+});
 test("blocks a duplicate pending/active contract", () => {
   const first = nonPremium();
   assert.throws(() => engine.addTrade([first], nonPremium()), /already has/);
