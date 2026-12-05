@@ -1,0 +1,83 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+require("../multi_trade_engine.preview.js");
+
+const engine = globalThis.DhanMultiTradeEngine;
+const contract = {
+  index: "NIFTY", expiry: "2026-12-10", option: "CE", strike: 26000,
+  securityId: "12345", segment: "NSE_FNO", lotSize: 65
+};
+function tick(ltp, now, overrides = {}) {
+  return {
+    securityId: "12345", segment: "NSE_FNO", ltp,
+    receivedAt: new Date(now).toISOString(),
+    tradeTime: Math.floor(now / 1000),
+    ...overrides
+  };
+}
+function nonPremium(mode = "RANGE") {
+  return engine.createTrade({
+    contract, profile: "NON_PREMIUM", mode, entryMin: 100,
+    entryMax: mode === "RANGE" ? 105 : null, lots: 4
+  });
+}
+function premium() {
+  return engine.createTrade({
+    contract, profile: "PREMIUM", mode: "RANGE", entryMin: 100,
+    entryMax: 105, stopLoss: 90, targets: [110, 120, 130], lots: 4
+  });
+}
+
+test("blocks a duplicate pending/active contract", () => {
+  const first = nonPremium();
+  assert.throws(() => engine.addTrade([first], nonPremium()), /already has/);
+});
+test("misses a range if price is already above it", () => {
+  const trade = nonPremium();
+  const result = engine.processTick(trade, tick(106, 100000), 100000);
+  assert.equal(result.trade.status, "MISSED");
+});
+test("enters only on a fresh tick inside the range", () => {
+  const trade = nonPremium();
+  const result = engine.processTick(trade, tick(103, 100000), 100000);
+  assert.equal(result.trade.status, "ACTIVE");
+  assert.equal(result.trade.entryPrice, 103);
+  assert.equal(result.trade.sl, 83);
+});
+test("blocks stale ticks", () => {
+  const trade = nonPremium();
+  const stale = tick(103, 100000, { receivedAt: new Date(97000).toISOString() });
+  const result = engine.processTick(trade, stale, 100000);
+  assert.equal(result.ignored, true);
+  assert.equal(result.trade.status, "WAITING");
+});
+test("non-premium trailing stop ratchets upward and never uses a fixed target", () => {
+  const trade = nonPremium();
+  engine.processTick(trade, tick(100, 100000), 100000);
+  engine.processTick(trade, tick(112, 101000), 101000);
+  assert.equal(trade.trailingActive, true);
+  assert.equal(trade.sl, 102);
+  engine.processTick(trade, tick(108, 102000), 102000);
+  assert.equal(trade.sl, 102);
+  const closed = engine.processTick(trade, tick(102, 103000), 103000);
+  assert.equal(closed.trade.status, "CLOSED");
+});
+test("premium books 50/25/25 and advances its stop", () => {
+  const trade = premium();
+  engine.processTick(trade, tick(105, 100000), 100000);
+  engine.processTick(trade, tick(110, 101000), 101000);
+  assert.equal(trade.remainingQty, 130);
+  assert.equal(trade.sl, 105);
+  engine.processTick(trade, tick(120, 102000), 102000);
+  assert.equal(trade.remainingQty, 65);
+  assert.equal(trade.sl, 110);
+  engine.processTick(trade, tick(130, 103000), 103000);
+  assert.equal(trade.status, "CLOSED");
+  assert.equal(trade.remainingQty, 0);
+});
+test("premium requires lot multiples of four", () => {
+  assert.throws(() => engine.createTrade({
+    contract, profile: "PREMIUM", mode: "RANGE", entryMin: 100,
+    entryMax: 105, stopLoss: 90, targets: [110, 120, 130], lots: 3
+  }), /multiples of 4/);
+});
