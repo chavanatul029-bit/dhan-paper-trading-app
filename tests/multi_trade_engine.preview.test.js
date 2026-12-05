@@ -80,6 +80,12 @@ test("premium books 50/25/25 and advances its stop", () => {
   assert.equal(trade.status, "CLOSED");
   assert.equal(trade.remainingQty, 0);
 });
+test("premium rejects an initial stop at or above the entry", () => {
+  assert.throws(() => engine.createTrade({
+    contract, profile: "PREMIUM", mode: "RANGE", entryMin: 100,
+    entryMax: 105, stopLoss: 100, targets: [110, 120, 130], lots: 4
+  }), /SL below the entry/);
+});
 test("premium requires lot multiples of four", () => {
   assert.throws(() => engine.createTrade({
     contract, profile: "PREMIUM", mode: "RANGE", entryMin: 100,
