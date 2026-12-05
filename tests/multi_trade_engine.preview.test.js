@@ -37,6 +37,17 @@ test("blocks a duplicate pending/active contract", () => {
   const first = nonPremium();
   assert.throws(() => engine.addTrade([first], nonPremium()), /already has/);
 });
+test("blocks same instrument expiry option strike even if a different security ID is supplied", () => {
+  const first = nonPremium();
+  const alternateId = engine.createTrade({
+    ...{
+      contract: { ...contract, securityId: "99999" },
+      profile: "NON_PREMIUM", mode: "RANGE", entryMin: 100,
+      entryMax: 105, lots: 4
+    }
+  });
+  assert.throws(() => engine.addTrade([first], alternateId), /already has/);
+});
 test("misses a range if price is already above it", () => {
   const trade = nonPremium();
   const result = engine.processTick(trade, tick(106, 100000), 100000);
