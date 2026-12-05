@@ -20,7 +20,7 @@
       if(!Array.isArray(nextTrades)) throw new Error("Trade list is invalid.");
       let base;
       try{base=new URL(workerBaseUrl);}catch(_){throw new Error("Enter a valid candidate Worker URL.");}
-      if(base.protocol!=="https:" || !base.hostname.endsWith(".workers.dev")) throw new Error("Preview feed requires an HTTPS workers.dev candidate URL.");
+      if(base.protocol!=="https:" || !base.hostname.endsWith(".workers.dev") || base.hostname==="dhan-paper-backend-2026.chavanatul029.workers.dev") throw new Error("Preview feed requires an HTTPS candidate Worker URL, never Production.");
       trades=nextTrades.slice();
       const wanted=new Map();
       trades.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).forEach(t=>wanted.set(key(t),t));
