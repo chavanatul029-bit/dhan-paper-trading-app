@@ -231,6 +231,17 @@ input[type=file]{background:#334155}
 <p id="multiTradeCloudStatus" class="result">Not tested. This test only sends GET; it never changes cloud data.</p>
 <p class="status">SAFE PREVIEW ONLY – NO MULTI-TRADE ENTRIES OR REAL ORDERS.</p>
 </div>
+<div class="card" id="multiTradeLocalPreviewCard">
+<h3>10. Multi-Trade Local Preview Queue</h3>
+<p class="small">Create and review WAITING trade records using the selected CSV-verified contract. This is a local preview queue only: no LTP processing, no automatic entry, no cloud writes and no broker orders.</p>
+<label>Trade Profile</label>
+<select id="multiTradeProfile"><option value="NON_PREMIUM">NON-PREMIUM – Target Open / Trailing SL</option><option value="PREMIUM">PREMIUM – T1/T2/T3</option></select>
+<button class="find" onclick="addLocalMultiTradePreview()">ADD VERIFIED CONTRACT TO PREVIEW QUEUE</button>
+<button class="clear-history" onclick="clearLocalMultiTradePreview()">CLEAR LOCAL PREVIEW QUEUE</button>
+<p id="multiTradeLocalStatus" class="result">No preview trades added.</p>
+<div id="multiTradeLocalList" class="telegram-empty">Queue is empty.</div>
+</div>
+
 <div class="card" id="telegramSignalsCard">
 <h3>9. Telegram Signals – New Messages</h3>
 <p class="small">Latest signals received from the selected Finobulls channels. This screen is read-only: loading a signal does not start a Paper Trade.</p>
@@ -1612,6 +1623,58 @@ async function loadTelegramArchive(){
 
 /* Multi-trade preview engine load check; this does not activate trading. */
 if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";
+
+/* Local-only multi-trade preview queue. It never processes ticks or starts entries. */
+const MULTI_PREVIEW_STORAGE_KEY="dhanMultiTradeLocalPreviewV1";
+let localMultiTradePreviews=[];
+function loadLocalMultiTradePreview(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(MULTI_PREVIEW_STORAGE_KEY)||"[]");
+    localMultiTradePreviews=Array.isArray(saved)?saved.filter(t=>t&&t.id&&t.contractKey):[];
+  }catch(_){localMultiTradePreviews=[];}
+  renderLocalMultiTradePreview();
+}
+function renderLocalMultiTradePreview(){
+  const box=el("multiTradeLocalList"), status=el("multiTradeLocalStatus");
+  if(!box||!status) return;
+  status.innerText=localMultiTradePreviews.length+" local preview record(s). All remain WAITING; live tick processing is disabled.";
+  if(!localMultiTradePreviews.length){box.innerText="Queue is empty.";return;}
+  box.innerHTML=localMultiTradePreviews.map(t=>{
+    const detail=[t.index,t.expiry,t.option,t.strike].join(" ");
+    return '<div class="telegram-item"><div class="telegram-meta">'+escapeHTML(t.profile)+" | "+escapeHTML(t.status)+" | "+escapeHTML(t.id)+'</div><div class="telegram-body">'+escapeHTML(detail)+"<br>Entry: "+escapeHTML(t.mode==="ABOVE"?"BUY ABOVE "+t.entryMin:"RANGE "+t.entryMin+"–"+t.entryMax)+"<br>Lots: "+escapeHTML(t.totalQty/t.lotSize)+" | Qty: "+escapeHTML(t.totalQty)+" | SL: "+escapeHTML(t.profile==="PREMIUM"?t.initialStopLoss:"20 points initial; trailing 10/10")+(t.profile==="PREMIUM"?"<br>Targets: "+escapeHTML(t.targets.join(" / ")):"<br>Target: OPEN")+'</div></div>';
+  }).join("");
+}
+function addLocalMultiTradePreview(){
+  const Engine=window.DhanMultiTradeEngine;
+  if(!Engine){el("multiTradeLocalStatus").innerText="Engine file not loaded.";return;}
+  if(!selectedContract){el("multiTradeLocalStatus").innerText="First load the official Dhan CSV and verify a contract.";return;}
+  try{
+    const profile=el("multiTradeProfile").value;
+    const mode=el("mode").value==="ABOVE"?"ABOVE":"RANGE";
+    const trade=Engine.createTrade({
+      contract:selectedContract,profile,mode,
+      entryMin:numberValue(el("entryMin").value),
+      entryMax:mode==="RANGE"?numberValue(el("entryMax").value):null,
+      stopLoss:numberValue(el("sl").value),
+      targets:[numberValue(el("t1").value),numberValue(el("t2").value),numberValue(el("t3").value)],
+      lots:numberValue(el("lots").value),
+      sourceChannelId:null
+    });
+    localMultiTradePreviews=Engine.addTrade(localMultiTradePreviews,trade);
+    localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+    renderLocalMultiTradePreview();
+    el("multiTradeLocalStatus").innerText="Added "+trade.index+" "+trade.expiry+" "+trade.option+" "+trade.strike+" as WAITING local preview. No entry has occurred.";
+  }catch(error){
+    el("multiTradeLocalStatus").innerText="Not added: "+(error?.message||"Invalid setup");
+  }
+}
+function clearLocalMultiTradePreview(){
+  if(!confirm("Clear only the local multi-trade preview queue? This does not affect the existing single trade or cloud history.")) return;
+  localMultiTradePreviews=[];
+  try{localStorage.removeItem(MULTI_PREVIEW_STORAGE_KEY);}catch(_){}
+  renderLocalMultiTradePreview();
+}
+loadLocalMultiTradePreview();
 
 /* Read-only compatibility probe for the candidate /active-trades endpoint.
  * This deliberately uses GET only: no cloud state is created or overwritten.
