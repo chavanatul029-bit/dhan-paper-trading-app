@@ -1,0 +1,25 @@
+name: Preview Engine Regression Tests
+
+on:
+  push:
+    branches:
+      - telegram-archive-paper-safety
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  preview-engine-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run paper engine regression tests
+        run: node --test tests/multi_trade_engine.preview.test.js
