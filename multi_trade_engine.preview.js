@@ -89,6 +89,9 @@
     }
     const next = Number(stopLoss);
     if (!Number.isFinite(next) || next <= 0) throw new Error("Modified SL is invalid.");
+    if (trade.status === "WAITING" && next >= trade.entryMin) {
+      throw new Error("A pending Premium SL must remain below the entry trigger.");
+    }
     if (trade.status === "ACTIVE" && next >= trade.entryPrice) {
       // Breakeven or higher is permitted after entry, but never silently lower the stop.
       if (next < trade.sl) throw new Error("Premium SL can only be raised, not lowered.");
