@@ -44,10 +44,10 @@ test("a contract tick updates only the matching trade",async()=>{
   assert.equal(events.length,1);
   manager.stop();
 });
-test("refuses production or non-HTTPS feed URLs",()=>{
+test("refuses production or non-HTTPS feed URLs",async()=>{
   const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket});
-  assert.throws(()=>manager.start([makeTrade(26000,"111")],"https://dhan-paper-backend-2026.chavanatul029.workers.dev"),/candidate URL/);
-  assert.throws(()=>manager.start([makeTrade(26000,"111")],"http://preview-worker.workers.dev"),/candidate URL/);
+  await assert.rejects(()=>manager.start([makeTrade(26000,"111")],"https://dhan-paper-backend-2026.chavanatul029.workers.dev"),/candidate URL/);
+  await assert.rejects(()=>manager.start([makeTrade(26000,"111")],"http://preview-worker.workers.dev"),/candidate URL/);
 });
 
 test("starts Dhan /live subscription before opening tagged browser stream",async()=>{
