@@ -191,6 +191,33 @@ input[type=file]{background:#334155}
 <p>At T3: Exit remaining 25%.</p>
 <p class="small">For exact 50/25/25 lot allocation, total lots must be a multiple of 4.</p>
 </div>
+<div class="card" id="finobullsRulesCard">
+<h3>8. Finobulls Rules – Premium &amp; Non-Premium</h3>
+<p class="small">These are the configured rule profiles for review. This panel is informational only; Telegram signals are not yet connected to automatic Paper Entry.</p>
+<div class="quantity">
+<strong>NON-PREMIUM – Finobulls channel</strong>
+<p>Entry: BUY ABOVE when fresh LTP reaches the trigger; BUYING RANGE only on a fresh tick inside the range. If price is already above the range/trigger before a valid entry tick, mark the setup missed; do not enter on a later pullback.</p>
+<p>Initial Stop Loss: 20 option-LTP points.</p>
+<p>Fixed Target: OFF – target remains open.</p>
+<p>Trailing Stop Loss: ON. Activate after +10 points; keep SL 10 points below the highest observed LTP; ratchet upward only.</p>
+<p>Time exit: 15:15 IST.</p>
+</div>
+<div class="quantity">
+<strong>PREMIUM – Finobulls PREMIUM channel</strong>
+<p>Signal readiness: combine the root message and its replies. Require a valid entry, all three targets (T1/T2/T3), and initial SL before treating the setup as ready.</p>
+<p>At T1: book 50% and move SL to actual average buy price.</p>
+<p>At T2: book 25% and move SL to T1 price.</p>
+<p>At T3: exit the remaining 25%.</p>
+<p>MODIFY SL replies must update the active Premium trade even after a partial target. A cancellation cancels a pending, unfilled setup; it does not automatically close an already active position.</p>
+</div>
+<div class="quantity">
+<strong>Common safety rules</strong>
+<p>BUY ONLY | PAPER TRADING ONLY | NO REAL BROKER ORDERS.</p>
+<p>Only verified contracts from the official Dhan CSV and fresh authenticated Dhan LTP may be used. Trading window: weekdays, 09:20–15:15 IST.</p>
+<p>Multiple active trades are intended. Block a new entry when the same instrument, expiry, option type and strike are already active. Historical 24-hour archive messages must never trigger trades.</p>
+<p class="status">AUTOMATIC TELEGRAM ENTRY: NOT ENABLED YET</p>
+</div>
+</div>
 <div class="card" id="telegramSignalsCard">
 <h3>8. Telegram Signals – New Messages</h3>
 <p class="small">Latest signals received from the selected Finobulls channels. This screen is read-only: loading a signal does not start a Paper Trade.</p>
