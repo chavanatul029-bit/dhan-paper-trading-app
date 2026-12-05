@@ -157,3 +157,17 @@ test("processing one trade does not mutate a different contract trade", () => {
   assert.equal(second.status, "WAITING");
   assert.equal(second.entryPrice, null);
 });
+
+test("routes each fresh tick only to trades with matching security ID and segment", () => {
+  const first = nonPremium();
+  const secondContract = { ...contract, strike: 26300, securityId: "88888" };
+  const second = engine.createTrade({
+    contract: secondContract, profile: "NON_PREMIUM", mode: "RANGE",
+    entryMin: 200, entryMax: 205, lots: 1
+  });
+  const routed = engine.processTickForTrades([first, second], tick(103, 100000), 100000);
+  assert.equal(routed.trades[0].status, "ACTIVE");
+  assert.equal(routed.trades[1].status, "WAITING");
+  assert.equal(routed.results.length, 1);
+  assert.equal(routed.results[0].tradeId, first.id);
+});
