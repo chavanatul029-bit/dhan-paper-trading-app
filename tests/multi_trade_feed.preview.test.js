@@ -15,10 +15,10 @@ function makeTrade(strike,securityId){
     profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:1
   });
 }
-test("opens one independent WebSocket per waiting/active contract",()=>{
+test("opens one independent WebSocket per waiting/active contract",async()=>{
   FakeWebSocket.instances=[];
   const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket,fetchImpl:async()=>({ok:true,json:async()=>({ok:true})})});
-  const count=manager.start([makeTrade(26000,"111"),makeTrade(26100,"222")],"https://preview-worker.workers.dev");
+  const count=await manager.start([makeTrade(26000,"111"),makeTrade(26100,"222")],"https://preview-worker.workers.dev");
   assert.equal(count,2);
   assert.equal(manager.connectionCount,2);
   assert.match(FakeWebSocket.instances[0].url,/securityId=111/);
@@ -26,14 +26,14 @@ test("opens one independent WebSocket per waiting/active contract",()=>{
   manager.stop();
   assert.equal(manager.connectionCount,0);
 });
-test("a contract tick updates only the matching trade",()=>{
+test("a contract tick updates only the matching trade",async()=>{
   FakeWebSocket.instances=[];
   let latest=[],events=[];
   const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
     Engine,WebSocketImpl:FakeWebSocket,onUpdate:(trades,result)=>{latest=trades;events=result;}
   });
   const first=makeTrade(26000,"111"),second=makeTrade(26100,"222");
-  manager.start([first,second],"https://preview-worker.workers.dev");
+  await manager.start([first,second],"https://preview-worker.workers.dev");
   const now=Date.now();
   FakeWebSocket.instances[0].sendMessage({lastTick:{
     securityId:"111",segment:"NSE_FNO",ltp:103,
