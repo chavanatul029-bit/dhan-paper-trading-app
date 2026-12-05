@@ -224,10 +224,12 @@ input[type=file]{background:#334155}
 <div class="quantity">
 <p>Engine file: <strong id="multiTradeEngineStatus">CHECKING</strong></p>
 <p>Multi-contract live feed: <strong>NOT CONNECTED</strong></p>
-<p>Multiple-trade Cloud Sync: <strong>NOT CONNECTED</strong></p>
+<p>Multiple-trade Cloud Sync: <strong>READ-ONLY TEST AVAILABLE</strong></p>
 <p>Telegram automatic entry: <strong>DISABLED</strong></p>
 </div>
-<p class="status">SAFE PREVIEW ONLY – DO NOT USE FOR LIVE OR PAPER ENTRIES YET.</p>
+<button class="find" id="testMultiTradeCloudButton" onclick="testMultiTradeCloudReadOnly()">TEST MULTI-TRADE CLOUD (READ ONLY)</button>
+<p id="multiTradeCloudStatus" class="result">Not tested. This test only sends GET; it never changes cloud data.</p>
+<p class="status">SAFE PREVIEW ONLY – NO MULTI-TRADE ENTRIES OR REAL ORDERS.</p>
 </div>
 <div class="card" id="telegramSignalsCard">
 <h3>9. Telegram Signals – New Messages</h3>
@@ -1610,6 +1612,48 @@ async function loadTelegramArchive(){
 
 /* Multi-trade preview engine load check; this does not activate trading. */
 if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";
+
+/* Read-only compatibility probe for the candidate /active-trades endpoint.
+ * This deliberately uses GET only: no cloud state is created or overwritten.
+ * The production Worker may not expose this route until the candidate is tested/deployed.
+ */
+let multiTradeSyncKey = null;
+async function testMultiTradeCloudReadOnly(){
+  const status=el("multiTradeCloudStatus");
+  const button=el("testMultiTradeCloudButton");
+  if(!status||!button) return;
+  let key=multiTradeSyncKey;
+  if(!key){
+    const entered=prompt("Enter your HISTORY_SYNC_KEY for a READ-ONLY test. It stays only in this page session and is not saved.");
+    if(!entered||!entered.trim()) return;
+    key=entered.trim();
+  }
+  button.disabled=true;
+  status.innerText="Checking /active-trades using GET only...";
+  try{
+    const response=await fetch(DHAN_WORKER_URL+"/active-trades",{
+      method:"GET",
+      cache:"no-store",
+      headers:{"Authorization":"Bearer "+key,"Accept":"application/json"}
+    });
+    const payload=await response.json().catch(()=>({}));
+    if(response.status===401||response.status===403){
+      multiTradeSyncKey=null;
+      throw new Error("Authentication failed. Check the key in Cloudflare; it was not saved.");
+    }
+    if(response.status===404||response.status===405){
+      throw new Error("This Worker does not expose /active-trades yet. No data was changed. Candidate Worker is still not deployed.");
+    }
+    if(!response.ok) throw new Error(payload.error||("HTTP "+response.status));
+    if(!Array.isArray(payload.activeTrades)) throw new Error("Unexpected response format. Expected activeTrades array; no data was changed.");
+    multiTradeSyncKey=key;
+    status.innerText="READ-ONLY TEST PASSED – "+payload.activeTrades.length+" cloud trade record(s), revision "+String(payload.revision??"unknown")+". No cloud data was changed.";
+  }catch(error){
+    status.innerText="READ-ONLY TEST NOT PASSED – "+(error?.message||"Network error");
+  }finally{
+    button.disabled=false;
+  }
+}
 
 /* Restore locally saved history and active paper-trade state */
 loadPaperData();
