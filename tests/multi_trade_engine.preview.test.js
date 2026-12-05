@@ -103,3 +103,36 @@ test("premium requires lot multiples of four", () => {
     entryMax: 105, stopLoss: 90, targets: [110, 120, 130], lots: 3
   }), /multiples of 4/);
 });
+
+
+test("BUY ABOVE waits below trigger and enters at or above trigger", () => {
+  const trade = nonPremium("ABOVE");
+  const waiting = engine.processTick(trade, tick(99, 100000), 100000);
+  assert.equal(waiting.trade.status, "WAITING");
+  const entered = engine.processTick(trade, tick(100, 101000), 101000);
+  assert.equal(entered.trade.status, "ACTIVE");
+  assert.equal(entered.trade.entryPrice, 100);
+});
+
+test("allows different contracts to remain active at the same time", () => {
+  const first = nonPremium();
+  const otherContract = { ...contract, strike: 26100, securityId: "67890" };
+  const second = engine.createTrade({
+    contract: otherContract, profile: "NON_PREMIUM", mode: "RANGE",
+    entryMin: 100, entryMax: 105, lots: 2
+  });
+  const active = engine.addTrade([first], second);
+  assert.equal(active.length, 2);
+  assert.notEqual(active[0].contractKey, active[1].contractKey);
+});
+
+test("Premium SL modification remains available after T1 and cannot move downward", () => {
+  const trade = premium();
+  engine.processTick(trade, tick(105, 100000), 100000);
+  engine.processTick(trade, tick(110, 101000), 101000);
+  assert.equal(trade.t1Done, true);
+  assert.equal(trade.sl, 105);
+  engine.applyStopUpdate(trade, 108);
+  assert.equal(trade.sl, 108);
+  assert.throws(() => engine.applyStopUpdate(trade, 107), /only be raised/);
+});
