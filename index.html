@@ -1545,7 +1545,7 @@ function renderTelegramItems(containerId,items,kind){
   }
 }
 
-async function loadTelegramSignals(){
+async async function loadTelegramSignals(){
   el("telegramSignalsStatus").innerText="Loading latest Telegram signals...";
   try{
     const payload=await telegramGet("/telegram-signal");
@@ -1557,7 +1557,7 @@ async function loadTelegramSignals(){
   }
 }
 
-async function loadTelegramArchive(){
+async async function loadTelegramArchive(){
   el("telegramArchiveStatus").innerText="Loading 24-hour Telegram archive...";
   try{
     const payload=await telegramGet("/telegram-archive");
