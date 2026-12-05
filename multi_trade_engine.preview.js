@@ -1,0 +1,201 @@
+/* Multi-trade paper engine foundation.
+ * Pure state transitions only: no network, no broker orders, no DOM.
+ * Integration remains disabled until the app and multi-instrument Worker are tested together.
+ */
+(function (root) {
+  "use strict";
+
+  const MAX_RECEIVE_AGE_MS = 1000;
+  const MAX_DHAN_TRADE_AGE_MS = 15000;
+  const FUTURE_TOLERANCE_MS = 2000;
+
+  function contractKey(contract) {
+    if (!contract || !contract.securityId || !contract.expiry || !contract.option || !contract.strike || !contract.index) {
+      throw new Error("Verified contract is incomplete.");
+    }
+    return [
+      String(contract.index).trim().toUpperCase().replace(/\\s+/g, " "),
+      String(contract.expiry),
+      String(contract.option).trim().toUpperCase(),
+      String(contract.strike),
+      String(contract.securityId),
+      String(contract.segment || (String(contract.index).toUpperCase() === "SENSEX" ? "BSE_FNO" : "NSE_FNO"))
+    ].join("|");
+  }
+
+  function isFreshTick(trade, tick, now) {
+    if (!trade || !tick || !Number.isFinite(Number(tick.ltp)) || Number(tick.ltp) <= 0) return false;
+    if (String(tick.securityId) !== String(trade.securityId) || tick.segment !== trade.segment) return false;
+    const received = new Date(tick.receivedAt).getTime();
+    const tradeTime = Number(tick.tradeTime) * 1000;
+    const receiveAge = now - received;
+    const tradeAge = now - tradeTime;
+    return Number.isFinite(received) && Number.isFinite(tradeTime) &&
+      receiveAge >= -FUTURE_TOLERANCE_MS && receiveAge <= MAX_RECEIVE_AGE_MS &&
+      tradeAge >= -5000 && tradeAge <= MAX_DHAN_TRADE_AGE_MS;
+  }
+
+  function createTrade(input) {
+    if (!input || !input.contract) throw new Error("A CSV-verified contract is required.");
+    const key = contractKey(input.contract);
+    const profile = input.profile === "PREMIUM" ? "PREMIUM" : "NON_PREMIUM";
+    const lots = Number(input.lots);
+    const lotSize = Number(input.contract.lotSize);
+    if (!Number.isInteger(lots) || lots < 1 || !Number.isInteger(lotSize) || lotSize < 1) {
+      throw new Error("Valid lots and official CSV lot size are required.");
+    }
+    if (profile === "PREMIUM" && lots % 4 !== 0) {
+      throw new Error("Premium 50/25/25 exits require lots in multiples of 4.");
+    }
+    const mode = input.mode === "ABOVE" ? "ABOVE" : "RANGE";
+    const entryMin = Number(input.entryMin);
+    const entryMax = mode === "RANGE" ? Number(input.entryMax) : null;
+    if (!Number.isFinite(entryMin) || entryMin <= 0 ||
+        (mode === "RANGE" && (!Number.isFinite(entryMax) || entryMax < entryMin))) {
+      throw new Error("Entry trigger/range is invalid.");
+    }
+    const initialSL = profile === "PREMIUM" ? Number(input.stopLoss) : null;
+    const targets = profile === "PREMIUM" ? (input.targets || []).map(Number) : [];
+    if (profile === "PREMIUM" &&
+        (!Number.isFinite(initialSL) || initialSL <= 0 || targets.length !== 3 ||
+         targets.some((v, i) => !Number.isFinite(v) || v <= (i ? targets[i - 1] : entryMin)))) {
+      throw new Error("Premium needs a valid SL and three increasing targets.");
+    }
+    const totalQty = lots * lotSize;
+    return {
+      id: String(input.id || (Date.now().toString(36) + Math.random().toString(36).slice(2))),
+      contractKey: key, index: input.contract.index, expiry: input.contract.expiry,
+      option: input.contract.option, strike: input.contract.strike,
+      securityId: String(input.contract.securityId),
+      segment: input.contract.segment || (String(input.contract.index).toUpperCase() === "SENSEX" ? "BSE_FNO" : "NSE_FNO"),
+      profile, sourceChannelId: input.sourceChannelId || null,
+      mode, entryMin, entryMax, status: "WAITING",
+      initialStopLoss: initialSL,
+      sl: initialSL,
+      targets,
+      trailingEnabled: profile === "NON_PREMIUM",
+      trailingStartPoints: 10, trailingGapPoints: 10,
+      highestLtp: null, trailingActive: false,
+      totalQty, remainingQty: totalQty,
+      t1Qty: profile === "PREMIUM" ? totalQty * 0.5 : 0,
+      t2Qty: profile === "PREMIUM" ? totalQty * 0.25 : 0,
+      entryPrice: null, entryAt: null, realizedPnL: 0,
+      t1Done: false, t2Done: false, t3Done: false,
+      exitEvents: [], createdAt: new Date().toISOString()
+    };
+  }
+
+  function applyStopUpdate(trade, stopLoss) {
+    if (!trade || trade.profile !== "PREMIUM" || !["WAITING", "ACTIVE"].includes(trade.status)) {
+      throw new Error("SL updates apply only to pending/active Premium trades.");
+    }
+    const next = Number(stopLoss);
+    if (!Number.isFinite(next) || next <= 0) throw new Error("Modified SL is invalid.");
+    if (trade.status === "ACTIVE" && next >= trade.entryPrice) {
+      // Breakeven or higher is permitted after entry, but never silently lower the stop.
+      if (next < trade.sl) throw new Error("Premium SL can only be raised, not lowered.");
+    }
+    if (trade.sl !== null && trade.sl !== undefined && next < trade.sl) {
+      throw new Error("Premium SL can only move upward.");
+    }
+    trade.sl = next;
+    trade.exitEvents.push({ label: "SL MODIFIED", price: next, at: new Date().toISOString() });
+    return trade;
+  }
+
+  function recordExit(trade, label, price, quantity, at) {
+    const qty = Math.min(trade.remainingQty, quantity);
+    if (qty <= 0) return;
+    trade.realizedPnL += (price - trade.entryPrice) * qty;
+    trade.remainingQty -= qty;
+    trade.exitEvents.push({ label, price, quantity: qty, at: new Date(at).toISOString() });
+    if (trade.remainingQty === 0) trade.status = "CLOSED";
+  }
+
+  function processTick(trade, tick, now) {
+    const currentTime = Number.isFinite(now) ? now : Date.now();
+    if (!trade || !["WAITING", "ACTIVE"].includes(trade.status) || !isFreshTick(trade, tick, currentTime)) {
+      return { trade, events: [], ignored: true };
+    }
+    const ltp = Number(tick.ltp);
+    const events = [];
+    if (trade.status === "WAITING") {
+      if (trade.mode === "RANGE" && ltp > trade.entryMax) {
+        trade.status = "MISSED";
+        events.push({ label: "MISSED", reason: "Price crossed above range before an in-range entry tick.", ltp });
+        return { trade, events, ignored: false };
+      }
+      if ((trade.mode === "RANGE" && ltp < trade.entryMin) ||
+          (trade.mode === "ABOVE" && ltp < trade.entryMin)) {
+        return { trade, events, ignored: false };
+      }
+      trade.status = "ACTIVE";
+      trade.entryPrice = ltp;
+      trade.entryAt = new Date(currentTime).toISOString();
+      if (trade.profile === "NON_PREMIUM") trade.sl = ltp - 20;
+      trade.highestLtp = ltp;
+      events.push({ label: "PAPER BUY", price: ltp, quantity: trade.totalQty });
+    }
+
+    if (trade.status !== "ACTIVE") return { trade, events, ignored: false };
+
+    if (trade.profile === "NON_PREMIUM") {
+      trade.highestLtp = Math.max(Number(trade.highestLtp || ltp), ltp);
+      if (trade.highestLtp >= trade.entryPrice + trade.trailingStartPoints) {
+        trade.trailingActive = true;
+        const candidate = trade.highestLtp - trade.trailingGapPoints;
+        trade.sl = Math.max(Number(trade.sl), candidate);
+      }
+      if (ltp <= trade.sl) {
+        recordExit(trade, "TRAILING STOP LOSS", ltp, trade.remainingQty, currentTime);
+        events.push({ label: "CLOSED", reason: "Non-Premium trailing/initial stop hit.", price: ltp });
+      }
+      return { trade, events, ignored: false };
+    }
+
+    if (ltp <= trade.sl) {
+      recordExit(trade, "STOP LOSS", ltp, trade.remainingQty, currentTime);
+      events.push({ label: "CLOSED", reason: "Premium stop loss hit.", price: ltp });
+      return { trade, events, ignored: false };
+    }
+    if (!trade.t1Done && ltp >= trade.targets[0]) {
+      recordExit(trade, "T1", ltp, trade.t1Qty, currentTime);
+      trade.t1Done = true;
+      trade.sl = Math.max(Number(trade.sl), Number(trade.entryPrice));
+      events.push({ label: "T1", price: ltp, booked: trade.t1Qty, newSL: trade.sl });
+    }
+    if (trade.status === "ACTIVE" && trade.t1Done && !trade.t2Done && ltp >= trade.targets[1]) {
+      recordExit(trade, "T2", ltp, trade.t2Qty, currentTime);
+      trade.t2Done = true;
+      trade.sl = Math.max(Number(trade.sl), Number(trade.targets[0]));
+      events.push({ label: "T2", price: ltp, booked: trade.t2Qty, newSL: trade.sl });
+    }
+    if (trade.status === "ACTIVE" && trade.t2Done && !trade.t3Done && ltp >= trade.targets[2]) {
+      recordExit(trade, "T3", ltp, trade.remainingQty, currentTime);
+      trade.t3Done = true;
+      events.push({ label: "T3", price: ltp, booked: 0, closed: true });
+    }
+    return { trade, events, ignored: false };
+  }
+
+  function addTrade(activeTrades, trade) {
+    const list = Array.isArray(activeTrades) ? activeTrades.slice() : [];
+    if (list.some(item => ["WAITING", "ACTIVE"].includes(item.status) && item.contractKey === trade.contractKey)) {
+      throw new Error("This exact contract already has a pending or active trade.");
+    }
+    if (list.some(item => item.id === trade.id)) throw new Error("Trade ID already exists.");
+    list.push(trade);
+    return list;
+  }
+
+  function replaceTrade(activeTrades, updatedTrade) {
+    return (Array.isArray(activeTrades) ? activeTrades : []).map(item =>
+      item.id === updatedTrade.id ? updatedTrade : item
+    );
+  }
+
+  root.DhanMultiTradeEngine = Object.freeze({
+    contractKey, isFreshTick, createTrade, applyStopUpdate,
+    processTick, addTrade, replaceTrade
+  });
+})(typeof window !== "undefined" ? window : globalThis);
