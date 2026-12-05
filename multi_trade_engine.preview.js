@@ -96,5 +96,5 @@ function processTickForTrades(list,tick,now){
 }
 function cancelPending(t){if(!t||t.status!=="WAITING")throw Error("Only an unfilled WAITING trade can be cancelled.");t.status="CANCELLED";t.capitalCommitted=0;t.exitEvents.push({label:"CANCELLED",at:new Date().toISOString()});return t;}
 function replaceTrade(list,t){return (Array.isArray(list)?list:[]).map(x=>x.id===t.id?t:x);}
-root.DhanMultiTradeEngine=Object.freeze({contractKey,marketOpenIST,isFreshTick:fresh,createTrade,addTrade,applyStopUpdate,cancelPending,processTick,processTickForTrades,replaceTrade});
+root.DhanMultiTradeEngine=Object.freeze({contractKey:key,marketOpenIST,isFreshTick:fresh,createTrade,addTrade,applyStopUpdate,cancelPending,processTick,processTickForTrades,replaceTrade});
 })(typeof window!=="undefined"?window:globalThis);
