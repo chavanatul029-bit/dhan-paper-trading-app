@@ -136,3 +136,24 @@ test("Premium SL modification remains available after T1 and cannot move downwar
   assert.equal(trade.sl, 108);
   assert.throws(() => engine.applyStopUpdate(trade, 107), /only be raised/);
 });
+
+test("pending Premium SL update must stay below the entry trigger", () => {
+  const trade = premium();
+  assert.throws(() => engine.applyStopUpdate(trade, 100), /below the entry trigger/);
+  assert.throws(() => engine.applyStopUpdate(trade, 105), /below the entry trigger/);
+  engine.applyStopUpdate(trade, 95);
+  assert.equal(trade.sl, 95);
+});
+
+test("processing one trade does not mutate a different contract trade", () => {
+  const first = nonPremium();
+  const otherContract = { ...contract, strike: 26200, securityId: "77777" };
+  const second = engine.createTrade({
+    contract: otherContract, profile: "NON_PREMIUM", mode: "RANGE",
+    entryMin: 200, entryMax: 205, lots: 1
+  });
+  engine.processTick(first, tick(103, 100000), 100000);
+  assert.equal(first.status, "ACTIVE");
+  assert.equal(second.status, "WAITING");
+  assert.equal(second.entryPrice, null);
+});
