@@ -179,6 +179,21 @@
     return { trade, events, ignored: false };
   }
 
+  // Apply one genuine feed tick only to matching trades; unrelated contracts stay untouched.
+  function processTickForTrades(activeTrades, tick, now) {
+    const list = Array.isArray(activeTrades) ? activeTrades : [];
+    const results = [];
+    const updated = list.map(trade => {
+      if (!trade || String(trade.securityId) !== String(tick?.securityId) || trade.segment !== tick?.segment) {
+        return trade;
+      }
+      const result = processTick(trade, tick, now);
+      if (!result.ignored) results.push({ tradeId: trade.id, events: result.events });
+      return result.trade;
+    });
+    return { trades: updated, results };
+  }
+
   function addTrade(activeTrades, trade) {
     const list = Array.isArray(activeTrades) ? activeTrades.slice() : [];
     if (list.some(item => ["WAITING", "ACTIVE"].includes(item.status) && item.contractKey === trade.contractKey)) {
@@ -197,6 +212,6 @@
 
   root.DhanMultiTradeEngine = Object.freeze({
     contractKey, isFreshTick, createTrade, applyStopUpdate,
-    processTick, addTrade, replaceTrade
+    processTick, processTickForTrades, addTrade, replaceTrade
   });
 })(typeof window !== "undefined" ? window : globalThis);
