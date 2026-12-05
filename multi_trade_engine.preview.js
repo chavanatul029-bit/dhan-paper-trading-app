@@ -5,12 +5,12 @@ function key(c){
  if(!c||!c.securityId||!c.expiry||!c.option||!c.strike||!c.index)throw Error("Verified contract is incomplete.");
  return [String(c.index).trim().toUpperCase().replace(/\s+/g," "),String(c.expiry),String(c.option).toUpperCase(),String(c.strike)].join("|");
 }
-function marketOpenIST(ms){
+function marketMinutesIST(ms){
  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(ms));
  const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));
- const day=["Mon","Tue","Wed","Thu","Fri"].includes(v.weekday), minute=Number(v.hour)*60+Number(v.minute);
- return day&&minute>=560&&minute<915; // 09:20 to 15:15 IST
+ return {weekday:["Mon","Tue","Wed","Thu","Fri"].includes(v.weekday),minute:Number(v.hour)*60+Number(v.minute)};
 }
+function marketOpenIST(ms){const x=marketMinutesIST(ms);return x.weekday&&x.minute>=560&&x.minute<915;}
 function fresh(t,tick,now){
  if(!t||!tick||!Number.isFinite(Number(tick.ltp))||Number(tick.ltp)<=0||String(tick.securityId)!==String(t.securityId)||tick.segment!==t.segment)return false;
  const received=new Date(tick.receivedAt).getTime(),tradeTime=Number(tick.tradeTime)*1000,receiveAge=now-received,tradeAge=now-tradeTime;
@@ -59,8 +59,14 @@ function recordExit(t,label,price,qty,now){
 }
 function processTick(t,tick,now){
  const time=Number.isFinite(now)?now:Date.now();
- if(!t||!["WAITING","ACTIVE"].includes(t.status)||!fresh(t,tick,time)||!marketOpenIST(time))return {trade:t,events:[],ignored:true};
+ const market=marketMinutesIST(time);
+ if(!t||!["WAITING","ACTIVE"].includes(t.status)||!fresh(t,tick,time)||!market.weekday||market.minute<560||market.minute>930)return {trade:t,events:[],ignored:true};
  const ltp=Number(tick.ltp),events=[];
+ if(market.minute>=915){
+  if(t.status==="WAITING"){t.status="EXPIRED";t.capitalCommitted=0;events.push({label:"EXPIRED",reason:"No entry after 15:15 IST."});}
+  else{const qty=t.remainingQty;recordExit(t,"TIME EXIT 15:15 IST",ltp,qty,time);events.push({label:"TIME EXIT 15:15 IST",price:ltp,quantity:qty,closed:true});}
+  return {trade:t,events,ignored:false};
+ }
  if(t.status==="WAITING"){
   if(t.mode==="RANGE"&&ltp>t.entryMax){t.status="MISSED";t.capitalCommitted=0;events.push({label:"MISSED",reason:"Price crossed above range before an in-range tick.",ltp});return {trade:t,events,ignored:false};}
   if(ltp<t.entryMin)return {trade:t,events,ignored:false};
