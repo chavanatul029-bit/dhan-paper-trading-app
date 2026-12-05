@@ -17,7 +17,7 @@ function makeTrade(strike,securityId){
 }
 test("opens one independent WebSocket per waiting/active contract",()=>{
   FakeWebSocket.instances=[];
-  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket});
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket,fetchImpl:async()=>({ok:true,json:async()=>({ok:true})})});
   const count=manager.start([makeTrade(26000,"111"),makeTrade(26100,"222")],"https://preview-worker.workers.dev");
   assert.equal(count,2);
   assert.equal(manager.connectionCount,2);
@@ -48,4 +48,20 @@ test("refuses production or non-HTTPS feed URLs",()=>{
   const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket});
   assert.throws(()=>manager.start([makeTrade(26000,"111")],"https://dhan-paper-backend-2026.chavanatul029.workers.dev"),/candidate URL/);
   assert.throws(()=>manager.start([makeTrade(26000,"111")],"http://preview-worker.workers.dev"),/candidate URL/);
+});
+
+test("starts Dhan /live subscription before opening tagged browser stream",async()=>{
+  FakeWebSocket.instances=[];
+  const requested=[];
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine,WebSocketImpl:FakeWebSocket,
+    fetchImpl:async(url,options)=>{requested.push({url,options});return {ok:true,json:async()=>({ok:true})};}
+  });
+  const count=await manager.start([makeTrade(26000,"111")],"https://preview-worker.workers.dev");
+  assert.equal(count,1);
+  assert.equal(requested.length,1);
+  assert.match(requested[0].url,/\/live\?/);
+  assert.equal(requested[0].options.method,"GET");
+  assert.match(FakeWebSocket.instances[0].url,/\/stream\?/);
+  manager.stop();
 });
