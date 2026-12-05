@@ -237,7 +237,10 @@ input[type=file]{background:#334155}
 <label>Trade Profile</label>
 <select id="multiTradeProfile"><option value="NON_PREMIUM">NON-PREMIUM – Target Open / Trailing SL</option><option value="PREMIUM">PREMIUM – T1/T2/T3</option></select>
 <button class="find" onclick="addLocalMultiTradePreview()">ADD VERIFIED CONTRACT TO PREVIEW QUEUE</button>
+<button class="find" id="startMultiTradeFeedButton" onclick="startLocalMultiTradeFeed()">START MULTI-CONTRACT PAPER FEED</button>
+<button class="clear-history" onclick="stopLocalMultiTradeFeed()">STOP MULTI-CONTRACT FEED</button>
 <button class="clear-history" onclick="clearLocalMultiTradePreview()">CLEAR LOCAL PREVIEW QUEUE</button>
+<p id="multiTradeFeedStatus" class="result">Feed stopped. Candidate Worker URL required; Production URL is blocked.</p>
 <p id="multiTradeLocalStatus" class="result">No preview trades added.</p>
 <div id="multiTradeLocalList" class="telegram-empty">Queue is empty.</div>
 </div>
@@ -1627,6 +1630,36 @@ if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.D
 /* Local-only multi-trade preview queue. It never processes ticks or starts entries. */
 const MULTI_PREVIEW_STORAGE_KEY="dhanMultiTradeLocalPreviewV1";
 let localMultiTradePreviews=[];
+let localMultiTradeFeedManager=null;
+function stopLocalMultiTradeFeed(){
+  if(localMultiTradeFeedManager){localMultiTradeFeedManager.stop();localMultiTradeFeedManager=null;}
+  if(el("multiTradeFeedStatus"))el("multiTradeFeedStatus").innerText="Feed stopped. Existing paper records remain saved locally.";
+}
+async function startLocalMultiTradeFeed(){
+  const status=el("multiTradeFeedStatus");
+  if(!window.DhanMultiTradeFeedPreview||!window.DhanMultiTradeEngine){status.innerText="Feed/engine file not loaded.";return;}
+  const eligible=localMultiTradePreviews.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status));
+  if(!eligible.length){status.innerText="Add at least one WAITING preview trade first.";return;}
+  const candidateUrl=prompt("Paste the separately deployed PREVIEW Worker URL (workers.dev). Production Worker URL is blocked.");
+  if(!candidateUrl||!candidateUrl.trim())return;
+  stopLocalMultiTradeFeed();
+  localMultiTradeFeedManager=window.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine:window.DhanMultiTradeEngine,
+    WebSocketImpl:window.WebSocket,
+    fetchImpl:window.fetch.bind(window),
+    onStatus:message=>{if(status)status.innerText=message;},
+    onUpdate:(trades,events)=>{
+      localMultiTradePreviews=trades;
+      try{localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));}catch(_){}
+      renderLocalMultiTradePreview();
+      if(status)status.innerText="PAPER FEED UPDATE: "+events.map(e=>e.events.map(x=>x.label).join(", ")).join(" | ");
+    }
+  });
+  try{
+    const count=await localMultiTradeFeedManager.start(eligible,candidateUrl.trim());
+    status.innerText=count?"Connected to "+count+" contract feed(s). PAPER ONLY – no broker orders.":"No contract feed connected; check candidate Worker.";
+  }catch(error){status.innerText="Feed not started: "+(error?.message||"invalid setup");localMultiTradeFeedManager=null;}
+}
 function loadLocalMultiTradePreview(){
   try{
     const saved=JSON.parse(localStorage.getItem(MULTI_PREVIEW_STORAGE_KEY)||"[]");
