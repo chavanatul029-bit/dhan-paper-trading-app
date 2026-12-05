@@ -223,7 +223,7 @@ input[type=file]{background:#334155}
 <p class="small">The isolated multi-trade rules engine is loaded for preview review. The existing single-trade automation remains unchanged and is not connected to this engine yet.</p>
 <div class="quantity">
 <p>Engine file: <strong id="multiTradeEngineStatus">CHECKING</strong></p>
-<p>Multi-contract live feed: <strong>NOT CONNECTED</strong></p>
+<p>Per-contract feed coordinator: <strong id="multiTradeFeedEngineStatus">CHECKING</strong></p>\n<p>Multi-contract live feed: <strong>DISABLED – CANDIDATE WORKER NOT DEPLOYED</strong></p>
 <p>Multiple-trade Cloud Sync: <strong>READ-ONLY TEST AVAILABLE</strong></p>
 <p>Telegram automatic entry: <strong>DISABLED</strong></p>
 </div>
@@ -264,7 +264,7 @@ input[type=file]{background:#334155}
 <p class="small">No real broker orders are placed. This is a paper-trading interface only.</p>
 </div>
 
-<script src="./multi_trade_engine.preview.js"></script>
+<script src="./multi_trade_engine.preview.js"></script>\n<script src="./multi_trade_feed.preview.js"></script>
 <script>
 "use strict";
 
@@ -1622,7 +1622,7 @@ async function loadTelegramArchive(){
 }
 
 /* Multi-trade preview engine load check; this does not activate trading. */
-if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";
+if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";\nif(el("multiTradeFeedEngineStatus")) el("multiTradeFeedEngineStatus").innerText=window.DhanMultiTradeFeedPreview ? "LOADED – PER-CONTRACT SOCKET COORDINATOR" : "NOT LOADED – CHECK FILE";
 
 /* Local-only multi-trade preview queue. It never processes ticks or starts entries. */
 const MULTI_PREVIEW_STORAGE_KEY="dhanMultiTradeLocalPreviewV1";
