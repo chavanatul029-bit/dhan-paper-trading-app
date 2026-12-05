@@ -57,9 +57,9 @@
     const initialSL = profile === "PREMIUM" ? Number(input.stopLoss) : null;
     const targets = profile === "PREMIUM" ? (input.targets || []).map(Number) : [];
     if (profile === "PREMIUM" &&
-        (!Number.isFinite(initialSL) || initialSL <= 0 || targets.length !== 3 ||
+        (!Number.isFinite(initialSL) || initialSL <= 0 || initialSL >= entryMin || targets.length !== 3 ||
          targets.some((v, i) => !Number.isFinite(v) || v <= (i ? targets[i - 1] : entryMin)))) {
-      throw new Error("Premium needs a valid SL and three increasing targets.");
+      throw new Error("Premium needs an SL below the entry and three increasing targets.");
     }
     const totalQty = lots * lotSize;
     return {
