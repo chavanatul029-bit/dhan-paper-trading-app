@@ -14,7 +14,7 @@
       throw new Error("Verified contract is incomplete.");
     }
     return [
-      String(contract.index).trim().toUpperCase().replace(/\\s+/g, " "),
+      String(contract.index).trim().toUpperCase().replace(/\s+/g, " "),
       String(contract.expiry),
       String(contract.option).trim().toUpperCase(),
       String(contract.strike),
