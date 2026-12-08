@@ -56,6 +56,12 @@ input[type=file]{background:#334155}
 }
 .history-actions{display:flex;gap:8px;flex-wrap:wrap}
 .clear-history{background:#475569;color:white}
+
+.telegram-item{background:#0f172a;border:1px solid #475569;border-radius:9px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
+.telegram-meta{color:#94a3b8;font-size:12px;line-height:1.5;margin-bottom:7px}
+.telegram-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+.telegram-empty{color:#94a3b8;font-size:13px;padding:10px 0}
+.telegram-count{color:#42d6a4;font-weight:bold}
 </style>
 </head>
 <body>
@@ -185,9 +191,83 @@ input[type=file]{background:#334155}
 <p>At T3: Exit remaining 25%.</p>
 <p class="small">For exact 50/25/25 lot allocation, total lots must be a multiple of 4.</p>
 </div>
+<div class="card" id="finobullsRulesCard">
+<h3>8. Finobulls Rules – Premium &amp; Non-Premium</h3>
+<p class="small">These are the configured rule profiles for review. This panel is informational only; Telegram signals are not yet connected to automatic Paper Entry.</p>
+<div class="quantity">
+<strong>NON-PREMIUM – Finobulls channel</strong>
+<p>Entry: BUY ABOVE when fresh LTP reaches the trigger; BUYING RANGE only on a fresh tick inside the range. If price is already above the range/trigger before a valid entry tick, mark the setup missed; do not enter on a later pullback.</p>
+<p>Initial Stop Loss: 20 option-LTP points.</p>
+<p>Fixed Target: OFF – target remains open.</p>
+<p>Trailing Stop Loss: ON. Activate after +10 points; keep SL 10 points below the highest observed LTP; ratchet upward only.</p>
+<p>Time exit: 15:15 IST.</p>
+</div>
+<div class="quantity">
+<strong>PREMIUM – Finobulls PREMIUM channel</strong>
+<p>Signal readiness: combine the root message and its replies. Require a valid entry, all three targets (T1/T2/T3), and initial SL before treating the setup as ready.</p>
+<p>At T1: book 50% and move SL to actual average buy price.</p>
+<p>At T2: book 25% and move SL to T1 price.</p>
+<p>At T3: exit the remaining 25%.</p>
+<p>MODIFY SL replies must update the active Premium trade even after a partial target. A cancellation cancels a pending, unfilled setup; it does not automatically close an already active position.</p>
+</div>
+<div class="quantity">
+<strong>Common safety rules</strong>
+<p>BUY ONLY | PAPER TRADING ONLY | NO REAL BROKER ORDERS.</p>
+<p>Only verified contracts from the official Dhan CSV and fresh authenticated Dhan LTP may be used. Trading window: weekdays, 09:20–15:15 IST.</p>
+<p>Multiple active trades are intended. Block a new entry when the same instrument, expiry, option type and strike are already active. Historical 24-hour archive messages must never trigger trades.</p>
+<p class="status">AUTOMATIC TELEGRAM ENTRY: NOT ENABLED YET</p>
+</div>
+</div>
+<div class="card" id="multiTradePreviewCard">
+<h3>9. Multiple Active Trades – Preview Engine</h3>
+<p class="small">The isolated multi-trade rules engine is loaded for preview review. The existing single-trade automation remains unchanged and is not connected to this engine yet.</p>
+<div class="quantity">
+<p>Engine file: <strong id="multiTradeEngineStatus">CHECKING</strong></p>
+<p>Per-contract feed coordinator: <strong id="multiTradeFeedEngineStatus">CHECKING</strong></p>\n<p>Multi-contract live feed: <strong>DISABLED – CANDIDATE WORKER NOT DEPLOYED</strong></p>
+<p>Multiple-trade Cloud Sync: <strong>READ-ONLY TEST AVAILABLE</strong></p>
+<p>Telegram automatic entry: <strong>DISABLED</strong></p>
+</div>
+<button class="find" id="testMultiTradeCloudButton" onclick="testMultiTradeCloudReadOnly()">TEST MULTI-TRADE CLOUD (READ ONLY)</button>
+<p id="multiTradeCloudStatus" class="result">Not tested. This test only sends GET; it never changes cloud data.</p>
+<p class="status">SAFE PREVIEW ONLY – NO MULTI-TRADE ENTRIES OR REAL ORDERS.</p>
+</div>
+<div class="card" id="multiTradeLocalPreviewCard">
+<h3>10. Multi-Trade Local Preview Queue</h3>
+<p class="small">Create and review WAITING trade records using the selected CSV-verified contract. This is a local preview queue only: no LTP processing, no automatic entry, no cloud writes and no broker orders.</p>
+<label>Trade Profile</label>
+<select id="multiTradeProfile"><option value="NON_PREMIUM">NON-PREMIUM – Target Open / Trailing SL</option><option value="PREMIUM">PREMIUM – T1/T2/T3</option></select>
+<button class="find" onclick="addLocalMultiTradePreview()">ADD VERIFIED CONTRACT TO PREVIEW QUEUE</button>
+<button class="find" id="startMultiTradeFeedButton" onclick="startLocalMultiTradeFeed()">START MULTI-CONTRACT PAPER FEED</button>
+<button class="clear-history" onclick="stopLocalMultiTradeFeed()">STOP MULTI-CONTRACT FEED</button>
+<button class="clear-history" onclick="clearLocalMultiTradePreview()">CLEAR LOCAL PREVIEW QUEUE</button>
+<p id="multiTradeFeedStatus" class="result">Feed stopped. Candidate Worker URL required; Production URL is blocked.</p>
+<p id="multiTradeLocalStatus" class="result">No preview trades added.</p>
+<div id="multiTradeLocalList" class="telegram-empty">Queue is empty.</div>
+</div>
+
+<div class="card" id="telegramSignalsCard">
+<h3>9. Telegram Signals – New Messages</h3>
+<p class="small">Latest signals received from the selected Finobulls channels. This screen is read-only: loading a signal does not start a Paper Trade.</p>
+<div class="history-actions">
+<button class="find" onclick="loadTelegramSignals()">REFRESH TELEGRAM SIGNALS</button>
+<button class="clear-history" onclick="clearTelegramSyncKey()">CLEAR TELEGRAM KEY FROM THIS SESSION</button>
+</div>
+<p id="telegramSignalsStatus" class="result">Not loaded yet.</p>
+<div id="telegramSignalsList" class="telegram-empty">Press REFRESH TELEGRAM SIGNALS to load.</div>
+</div>
+
+<div class="card" id="telegramArchiveCard">
+<h3>10. 24-Hour Telegram History Archive</h3>
+<p class="small">Historical messages are shown for review only. They are never sent to the Paper Trade engine.</p>
+<button class="find" onclick="loadTelegramArchive()">REFRESH 24-HOUR ARCHIVE</button>
+<p id="telegramArchiveStatus" class="result">Not loaded yet.</p>
+<div id="telegramArchiveList" class="telegram-empty">Press REFRESH 24-HOUR ARCHIVE to load.</div>
+</div>
+
 <p class="small">No real broker orders are placed. This is a paper-trading interface only.</p>
 </div>
 
+<script src="./multi_trade_engine.preview.js"></script>\n<script src="./multi_trade_feed.preview.js"></script>
 <script>
 "use strict";
 
@@ -199,6 +279,7 @@ let paperTrade = null;
 let paperTradeHistory = [];
 const DHAN_WORKER_URL = "https://dhan-paper-backend-2026.chavanatul029.workers.dev";
 let activeSyncKey = null; // Kept only in this page session; never written to browser storage.
+let telegramSyncKey = null; // Session only; never saved in browser storage.
 let activeSyncRevision = 0;
 let activeSyncLastSnapshot = "null";
 let activeSyncDeviceId = (globalThis.crypto?.randomUUID ? crypto.randomUUID() : "browser-"+Date.now()+"-"+Math.random().toString(36).slice(2));
@@ -1440,6 +1521,235 @@ if("serviceWorker" in navigator){
       console.log("Service Worker Error:",error);
     });
   });
+}
+
+/* Telegram read-only views. These functions never call the paper-trade engine. */
+async function telegramGet(path){
+  if(!telegramSyncKey){
+    const entered=prompt("Enter your TELEGRAM_SYNC_KEY. It stays only in this open app session and is not saved.");
+    if(!entered||!entered.trim()) throw new Error("Telegram key was not entered.");
+    telegramSyncKey=entered.trim();
+  }
+  const telegramWorkerUrl=path==="/telegram-archive"?"https://dhan-paper-preview-multi.chavanatul029.workers.dev":DHAN_WORKER_URL;
+  const response=await fetch(telegramWorkerUrl+path,{
+    method:"GET",
+    cache:"no-store",
+    headers:{"Authorization":"Bearer "+telegramSyncKey,"Accept":"application/json"}
+  });
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok||payload.ok===false){
+    if(response.status===401||response.status===403) telegramSyncKey=null;
+    throw new Error(payload.error||payload.message||("HTTP "+response.status));
+  }
+  return payload;
+}
+
+function clearTelegramSyncKey(){
+  telegramSyncKey=null;
+  el("telegramSignalsStatus").innerText="Telegram key cleared from this page session.";
+  el("telegramArchiveStatus").innerText="Telegram key cleared from this page session.";
+}
+
+function telegramArray(payload,keys){
+  for(const key of keys){
+    if(Array.isArray(payload?.[key])) return payload[key];
+    if(Array.isArray(payload?.data?.[key])) return payload.data[key];
+  }
+  return [];
+}
+
+function telegramDate(record){
+  const value=record?.messageDate||record?.date||record?.createdAt||record?.receivedAt||record?.timestamp;
+  if(!value) return "Date not supplied";
+  const d=new Date(value);
+  return Number.isFinite(d.getTime())?d.toLocaleString("en-IN",{timeZone:"Asia/Kolkata"}):String(value);
+}
+
+function telegramSignalDetails(record){
+  const s=record?.signal&&typeof record.signal==="object"?record.signal:record;
+  const symbol=s?.symbol||[s?.index,s?.strike,s?.option].filter(Boolean).join(" ");
+  let entry="";
+  if(s?.entry&&typeof s.entry==="object"){
+    entry=s.entry.type==="BUY ABOVE"
+      ?"BUY ABOVE "+(s.entry.price??s.entry.value??"")
+      :(s.entry.type||"BUYING RANGE")+" "+(s.entry.low??"")+" - "+(s.entry.high??"");
+  }else if(s?.entry!==undefined) entry=String(s.entry);
+  const targets=Array.isArray(s?.targets)?s.targets.join(", "):"";
+  const sl=s?.stopLoss??s?.sl;
+  return [symbol,entry,targets?"Targets: "+targets:"",sl!==undefined?"SL: "+sl:""].filter(Boolean).join(" | ");
+}
+
+function renderTelegramItems(containerId,items,kind){
+  const box=el(containerId);
+  if(!items.length){
+    box.innerHTML='<div class="telegram-empty">No '+(kind==="signal"?"signals":"archive messages")+' returned by the server.</div>';
+    return;
+  }
+  const shown=items.slice(-100).reverse();
+  box.innerHTML=shown.map(record=>{
+    const channel=record.channelId??record.channel_id??"";
+    const messageId=record.messageId??record.message_id??"";
+    const rootId=record.rootMessageId??record.root_message_id??"";
+    const meta=[telegramDate(record),channel?"Channel: "+channel:"",messageId?"Message: "+messageId:"",rootId?"Root: "+rootId:""].filter(Boolean).join(" | ");
+    const body=kind==="signal"
+      ?(telegramSignalDetails(record)||record.text||record.message||JSON.stringify(record,null,2))
+      :(record.text??record.message??record.messageText??record.rawText??JSON.stringify(record,null,2));
+    return '<div class="telegram-item"><div class="telegram-meta">'+escapeHTML(meta)+'</div><div class="telegram-body">'+escapeHTML(body)+'</div></div>';
+  }).join("");
+  if(items.length>shown.length){
+    box.innerHTML+='<p class="telegram-empty">Showing latest '+shown.length+' of '+items.length+' records.</p>';
+  }
+}
+
+async function loadTelegramSignals(){
+  el("telegramSignalsStatus").innerText="Loading latest Telegram signals...";
+  try{
+    const payload=await telegramGet("/telegram-signal");
+    const items=telegramArray(payload,["signals","items"]);
+    renderTelegramItems("telegramSignalsList",items,"signal");
+    el("telegramSignalsStatus").innerText="Loaded "+items.length+" signal record(s). Read-only; no Paper Trade was started.";
+  }catch(error){
+    el("telegramSignalsStatus").innerText="Could not load Telegram signals: "+(error?.message||"Network error");
+  }
+}
+
+async function loadTelegramArchive(){
+  el("telegramArchiveStatus").innerText="Loading 24-hour Telegram archive...";
+  try{
+    const payload=await telegramGet("/telegram-archive");
+    const items=telegramArray(payload,["messages","archive","items"]);
+    renderTelegramItems("telegramArchiveList",items,"archive");
+    el("telegramArchiveStatus").innerText="Loaded "+items.length+" archived message(s). Historical archive is read-only; no Paper Trade was started.";
+  }catch(error){
+    el("telegramArchiveStatus").innerText="Could not load Telegram archive: "+(error?.message||"Network error");
+  }
+}
+
+/* Multi-trade preview engine load check; this does not activate trading. */
+if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";\nif(el("multiTradeFeedEngineStatus")) el("multiTradeFeedEngineStatus").innerText=window.DhanMultiTradeFeedPreview ? "LOADED – PER-CONTRACT SOCKET COORDINATOR" : "NOT LOADED – CHECK FILE";
+
+/* Local-only multi-trade preview queue. It never processes ticks or starts entries. */
+const MULTI_PREVIEW_STORAGE_KEY="dhanMultiTradeLocalPreviewV1";
+let localMultiTradePreviews=[];
+let localMultiTradeFeedManager=null;
+function stopLocalMultiTradeFeed(){
+  if(localMultiTradeFeedManager){localMultiTradeFeedManager.stop();localMultiTradeFeedManager=null;}
+  if(el("multiTradeFeedStatus"))el("multiTradeFeedStatus").innerText="Feed stopped. Existing paper records remain saved locally.";
+}
+async function startLocalMultiTradeFeed(){
+  const status=el("multiTradeFeedStatus");
+  if(!window.DhanMultiTradeFeedPreview||!window.DhanMultiTradeEngine){status.innerText="Feed/engine file not loaded.";return;}
+  const eligible=localMultiTradePreviews.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status));
+  if(!eligible.length){status.innerText="Add at least one WAITING preview trade first.";return;}
+  const candidateUrl=prompt("Paste the separately deployed PREVIEW Worker URL (workers.dev). Production Worker URL is blocked.");
+  if(!candidateUrl||!candidateUrl.trim())return;
+  stopLocalMultiTradeFeed();
+  localMultiTradeFeedManager=window.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine:window.DhanMultiTradeEngine,
+    WebSocketImpl:window.WebSocket,
+    fetchImpl:window.fetch.bind(window),
+    onStatus:message=>{if(status)status.innerText=message;},
+    onUpdate:(trades,events)=>{
+      localMultiTradePreviews=trades;
+      try{localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));}catch(_){}
+      renderLocalMultiTradePreview();
+      if(status)status.innerText="PAPER FEED UPDATE: "+events.map(e=>e.events.map(x=>x.label).join(", ")).join(" | ");
+    }
+  });
+  try{
+    const count=await localMultiTradeFeedManager.start(eligible,candidateUrl.trim());
+    status.innerText=count?"Connected to "+count+" contract feed(s). PAPER ONLY – no broker orders.":"No contract feed connected; check candidate Worker.";
+  }catch(error){status.innerText="Feed not started: "+(error?.message||"invalid setup");localMultiTradeFeedManager=null;}
+}
+function loadLocalMultiTradePreview(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(MULTI_PREVIEW_STORAGE_KEY)||"[]");
+    localMultiTradePreviews=Array.isArray(saved)?saved.filter(t=>t&&t.id&&t.contractKey):[];
+  }catch(_){localMultiTradePreviews=[];}
+  renderLocalMultiTradePreview();
+}
+function renderLocalMultiTradePreview(){
+  const box=el("multiTradeLocalList"), status=el("multiTradeLocalStatus");
+  if(!box||!status) return;
+  status.innerText=localMultiTradePreviews.length+" local preview record(s). All remain WAITING; live tick processing is disabled.";
+  if(!localMultiTradePreviews.length){box.innerText="Queue is empty.";return;}
+  box.innerHTML=localMultiTradePreviews.map(t=>{
+    const detail=[t.index,t.expiry,t.option,t.strike].join(" ");
+    return '<div class="telegram-item"><div class="telegram-meta">'+escapeHTML(t.profile)+" | "+escapeHTML(t.status)+" | "+escapeHTML(t.id)+'</div><div class="telegram-body">'+escapeHTML(detail)+"<br>Entry: "+escapeHTML(t.mode==="ABOVE"?"BUY ABOVE "+t.entryMin:"RANGE "+t.entryMin+"–"+t.entryMax)+"<br>Lots: "+escapeHTML(t.totalQty/t.lotSize)+" | Qty: "+escapeHTML(t.totalQty)+" | SL: "+escapeHTML(t.profile==="PREMIUM"?t.initialStopLoss:"20 points initial; trailing 10/10")+(t.profile==="PREMIUM"?"<br>Targets: "+escapeHTML(t.targets.join(" / ")):"<br>Target: OPEN")+'</div></div>';
+  }).join("");
+}
+function addLocalMultiTradePreview(){
+  const Engine=window.DhanMultiTradeEngine;
+  if(!Engine){el("multiTradeLocalStatus").innerText="Engine file not loaded.";return;}
+  if(!selectedContract){el("multiTradeLocalStatus").innerText="First load the official Dhan CSV and verify a contract.";return;}
+  try{
+    const profile=el("multiTradeProfile").value;
+    const mode=el("mode").value==="ABOVE"?"ABOVE":"RANGE";
+    const trade=Engine.createTrade({
+      contract:selectedContract,profile,mode,
+      entryMin:numberValue(el("entryMin").value),
+      entryMax:mode==="RANGE"?numberValue(el("entryMax").value):null,
+      stopLoss:numberValue(el("sl").value),
+      targets:[numberValue(el("t1").value),numberValue(el("t2").value),numberValue(el("t3").value)],
+      lots:numberValue(el("lots").value),
+      sourceChannelId:null
+    });
+    localMultiTradePreviews=Engine.addTrade(localMultiTradePreviews,trade);
+    localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+    renderLocalMultiTradePreview();
+    el("multiTradeLocalStatus").innerText="Added "+trade.index+" "+trade.expiry+" "+trade.option+" "+trade.strike+" as WAITING local preview. No entry has occurred.";
+  }catch(error){
+    el("multiTradeLocalStatus").innerText="Not added: "+(error?.message||"Invalid setup");
+  }
+}
+function clearLocalMultiTradePreview(){
+  if(!confirm("Clear only the local multi-trade preview queue? This does not affect the existing single trade or cloud history.")) return;
+  localMultiTradePreviews=[];
+  try{localStorage.removeItem(MULTI_PREVIEW_STORAGE_KEY);}catch(_){}
+  renderLocalMultiTradePreview();
+}
+loadLocalMultiTradePreview();
+
+/* Read-only compatibility probe for the candidate /active-trades endpoint.
+ * This deliberately uses GET only: no cloud state is created or overwritten.
+ * The production Worker may not expose this route until the candidate is tested/deployed.
+ */
+let multiTradeSyncKey = null;
+async function testMultiTradeCloudReadOnly(){
+  const status=el("multiTradeCloudStatus");
+  const button=el("testMultiTradeCloudButton");
+  if(!status||!button) return;
+  let key=multiTradeSyncKey;
+  if(!key){
+    const entered=prompt("Enter your HISTORY_SYNC_KEY for a READ-ONLY test. It stays only in this page session and is not saved.");
+    if(!entered||!entered.trim()) return;
+    key=entered.trim();
+  }
+  button.disabled=true;
+  status.innerText="Checking /active-trades using GET only...";
+  try{
+    const response=await fetch(DHAN_WORKER_URL+"/active-trades",{
+      method:"GET",
+      cache:"no-store",
+      headers:{"Authorization":"Bearer "+key,"Accept":"application/json"}
+    });
+    const payload=await response.json().catch(()=>({}));
+    if(response.status===401||response.status===403){
+      multiTradeSyncKey=null;
+      throw new Error("Authentication failed. Check the key in Cloudflare; it was not saved.");
+    }
+    if(response.status===404||response.status===405){
+      throw new Error("This Worker does not expose /active-trades yet. No data was changed. Candidate Worker is still not deployed.");
+    }
+    if(!response.ok) throw new Error(payload.error||("HTTP "+response.status));
+    if(!Array.isArray(payload.activeTrades)) throw new Error("Unexpected response format. Expected activeTrades array; no data was changed.");
+    multiTradeSyncKey=key;
+    status.innerText="READ-ONLY TEST PASSED – "+payload.activeTrades.length+" cloud trade record(s), revision "+String(payload.revision??"unknown")+". No cloud data was changed.";
+  }catch(error){
+    status.innerText="READ-ONLY TEST NOT PASSED – "+(error?.message||"Network error");
+  }finally{
+    button.disabled=false;
+  }
 }
 
 /* Restore locally saved history and active paper-trade state */
