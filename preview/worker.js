@@ -5,29 +5,16 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
 // worker.js
 import { DurableObject } from "cloudflare:workers";
 
-var ALLOWED_ORIGINS = new Set([
-  "https://chavanatul029-bit.github.io",
-  "http://localhost:8000",
-  "http://127.0.0.1:8000"
-]);
+var CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Max-Age": "86400"
+};
 
-function corsHeadersForRequest(request) {
-  const origin = request.headers.get("Origin") || "";
-  const headers = {
-    "Access-Control-Allow-Methods": "GET, PUT, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Max-Age": "86400",
-    "Vary": "Origin"
-  };
-  if (ALLOWED_ORIGINS.has(origin)) {
-    headers["Access-Control-Allow-Origin"] = origin;
-  }
-  return headers;
-}
-
-function corsResponse(response, request, request) {
+function corsResponse(response) {
   const headers = new Headers(response.headers);
-  for (const [key, value] of Object.entries(corsHeadersForRequest(request))) {
+  for (const [key, value] of Object.entries(CORS_HEADERS)) {
     headers.set(key, value);
   }
   return new Response(response.body, {
@@ -1119,7 +1106,7 @@ var worker_default = {
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
-        headers: corsHeadersForRequest(request)
+        headers: CORS_HEADERS
       });
     }
 
@@ -1128,7 +1115,7 @@ var worker_default = {
         Response.json({
           ok: true,
           service: "Dhan Backend"
-        }, request)
+        })
       );
     }
 
@@ -1136,25 +1123,25 @@ var worker_default = {
     if (url.pathname === "/telegram-archive") {
       if (!["GET", "POST"].includes(request.method)) {
         return corsResponse(
-          new Response("Method not allowed", { status: 405 }, request)
+          new Response("Method not allowed", { status: 405 })
         );
       }
 
       const id = env.DHAN_LIVE_PREVIEW.idFromName("main");
       const stub = env.DHAN_LIVE_PREVIEW.get(id);
-      return corsResponse(await stub.fetch(request, request));
+      return corsResponse(await stub.fetch(request));
     }
 
     if (url.pathname === "/telegram-signal") {
       if (!["GET", "POST"].includes(request.method)) {
         return corsResponse(
-          new Response("Method not allowed", { status: 405 }, request)
+          new Response("Method not allowed", { status: 405 })
         );
       }
 
       const id = env.DHAN_LIVE_PREVIEW.idFromName("main");
       const stub = env.DHAN_LIVE_PREVIEW.get(id);
-      return corsResponse(await stub.fetch(request, request));
+      return corsResponse(await stub.fetch(request));
     }
 
     if (
@@ -1164,13 +1151,13 @@ var worker_default = {
     ) {
       if (!["GET", "PUT"].includes(request.method)) {
         return corsResponse(
-          new Response("Method not allowed", { status: 405 }, request)
+          new Response("Method not allowed", { status: 405 })
         );
       }
 
       const id = env.DHAN_LIVE_PREVIEW.idFromName("main");
       const stub = env.DHAN_LIVE_PREVIEW.get(id);
-      return corsResponse(await stub.fetch(request, request));
+      return corsResponse(await stub.fetch(request));
     }
 
     if (
@@ -1184,7 +1171,7 @@ var worker_default = {
         return corsResponse(
           new Response("WebSocket upgrade required", {
             status: 426
-          }, request)
+          })
         );
       }
 
@@ -1194,11 +1181,11 @@ var worker_default = {
 
       return url.pathname === "/stream"
         ? response
-        : corsResponse(response, request);
+        : corsResponse(response);
     }
 
     return corsResponse(
-      new Response("Dhan Backend Ready", request)
+      new Response("Dhan Backend Ready")
     );
   }
 };
