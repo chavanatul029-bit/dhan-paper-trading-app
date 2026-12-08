@@ -1530,7 +1530,8 @@ async function telegramGet(path){
     if(!entered||!entered.trim()) throw new Error("Telegram key was not entered.");
     telegramSyncKey=entered.trim();
   }
-  const response=await fetch(DHAN_WORKER_URL+path,{
+  const telegramWorkerUrl=path==="/telegram-archive"?"https://dhan-paper-preview-multi.chavanatul029.workers.dev":DHAN_WORKER_URL;
+  const response=await fetch(telegramWorkerUrl+path,{
     method:"GET",
     cache:"no-store",
     headers:{"Authorization":"Bearer "+telegramSyncKey,"Accept":"application/json"}
