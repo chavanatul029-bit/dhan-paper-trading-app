@@ -25,11 +25,11 @@
   // Never guess security IDs, lot sizes, or expiries from the signal text.
   function parseCsvExpiry(value) {
     const s = String(value || "").trim();
-    let m = s.match(/^(\\d{2})[-/](\\d{2})[-/](\\d{4})/);
+    let m = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})/);
     if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
-    m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-    m = s.match(/^(\\d{4})(\\d{2})(\\d{2})$/);
+    m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
     if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
     return null;
   }
@@ -57,7 +57,7 @@
       if (rowIndex !== index || String(row.SEM_OPTION_TYPE || "").toUpperCase().trim() !== option ||
           Math.abs(Number(row.SEM_STRIKE_PRICE) - strike) >= 0.001 ||
           String(row.SEM_EXPIRY_FLAG || "").toUpperCase().trim() !== expectedFlag ||
-          !/^\\d+$/.test(securityId) || !Number.isInteger(lotSize) || lotSize <= 0 ||
+          !/^\d+$/.test(securityId) || !Number.isInteger(lotSize) || lotSize <= 0 ||
           !expiry || expiry < today) return null;
       return { row, expiry, securityId, lotSize };
     }).filter(Boolean).sort((a, b) => a.expiry - b.expiry);
