@@ -1636,7 +1636,7 @@ async function importTelegramSignalsToPaperQueue(){
         const normalized=Engine.normalizeTelegramSignal(signal);
         const contract=Engine.resolveContractFromCsv(contractRows,normalized);
         const premium=normalized.profile==="PREMIUM";
-        const lots=premium?4:1;
+        const lots=4;
         const trade=Engine.createTrade({
           contract,profile:normalized.profile,mode:normalized.mode,
           entryMin:normalized.entryMin,entryMax:normalized.entryMax,
