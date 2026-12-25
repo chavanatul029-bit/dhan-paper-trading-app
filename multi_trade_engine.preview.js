@@ -124,8 +124,10 @@
     if (!Number.isInteger(lots) || lots < 1 || !Number.isInteger(lotSize) || lotSize < 1) {
       throw new Error("Valid lots and official CSV lot size are required.");
     }
-    if (profile === "PREMIUM" && lots % 4 !== 0) {
-      throw new Error("Premium 50/25/25 exits require lots in multiples of 4.");
+    if (lots !== 4) {
+      throw new Error(profile === "PREMIUM"
+        ? "Premium 50/25/25 exits require exactly 4 lots."
+        : "Non-Premium paper trades require exactly 4 lots.");
     }
     const mode = input.mode === "ABOVE" ? "ABOVE" : "RANGE";
     const entryMin = Number(input.entryMin);
