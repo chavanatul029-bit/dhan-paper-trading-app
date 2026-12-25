@@ -27,3 +27,26 @@ test("rejects missing CSV and malformed signal", () => {
   assert.throws(() => Engine.resolveContractFromCsv([], {}, today), /CSV is not loaded/);
   assert.throws(() => Engine.resolveContractFromCsv(rows, {symbol:"NIFTY",strike:26000,option:"XX"}, today), /incomplete or invalid/);
 });
+
+test("normalizes the actual Telegram Reader BUYING RANGE payload", () => {
+  const s = Engine.normalizeTelegramSignal({
+    symbol:"BANK NIFTY", strike:60000, option:"PE",
+    entry:{type:"BUYING RANGE",low:210,high:225}
+  });
+  assert.equal(s.mode,"RANGE"); assert.equal(s.entryMin,210); assert.equal(s.entryMax,225);
+  assert.equal(s.profile,"NON_PREMIUM");
+});
+test("normalizes Premium BUY ABOVE payload and its levels", () => {
+  const s = Engine.normalizeTelegramSignal({
+    symbol:"NIFTY", strike:26000, option:"CE",
+    entry:{type:"BUY ABOVE",price:180},
+    stop_loss:150, targets:[210,230,250]
+  });
+  assert.equal(s.mode,"ABOVE"); assert.equal(s.entryMin,180);
+  assert.equal(s.stopLoss,150); assert.deepEqual(s.targets,[210,230,250]);
+  assert.equal(s.profile,"PREMIUM");
+});
+test("rejects Telegram signal with missing/invalid entry payload", () => {
+  assert.throws(() => Engine.normalizeTelegramSignal({symbol:"NIFTY",strike:26000,option:"CE"}), /BUYING RANGE or BUY ABOVE/);
+  assert.throws(() => Engine.normalizeTelegramSignal({symbol:"NIFTY",strike:26000,option:"CE",entry:{type:"BUYING RANGE",low:220,high:200}}), /invalid/);
+});
