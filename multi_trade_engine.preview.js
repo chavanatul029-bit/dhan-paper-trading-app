@@ -148,7 +148,7 @@
       option: input.contract.option, strike: input.contract.strike,
       securityId: String(input.contract.securityId),
       segment: input.contract.segment || (String(input.contract.index).toUpperCase() === "SENSEX" ? "BSE_FNO" : "NSE_FNO"),
-      profile, sourceChannelId: input.sourceChannelId || null,
+      profile, sourceChannelId: input.sourceChannelId || null, sourceSignalId: input.sourceSignalId || null,
       mode, entryMin, entryMax, status: "WAITING",
       initialStopLoss: initialSL,
       sl: initialSL,
@@ -278,12 +278,65 @@
 
   function addTrade(activeTrades, trade) {
     const list = Array.isArray(activeTrades) ? activeTrades.slice() : [];
-    if (list.some(item => ["WAITING", "ACTIVE"].includes(item.status) && item.contractKey === trade.contractKey)) {
+    const live = item => item && ["WAITING", "ACTIVE"].includes(item.status);
+    if (list.some(item => live(item) && item.contractKey === trade.contractKey)) {
       throw new Error("This exact contract already has a pending or active trade.");
+    }
+    if (trade.sourceChannelId && list.some(item => live(item) &&
+        String(item.sourceChannelId || "") === String(trade.sourceChannelId))) {
+      throw new Error("This Telegram channel already has a pending or active trade.");
     }
     if (list.some(item => item.id === trade.id)) throw new Error("Trade ID already exists.");
     list.push(trade);
     return list;
+  }
+
+  // Apply only a linked Telegram update to its own root signal trade.
+  // EXIT without an explicit price requires a matching fresh live tick; never invent a fill.
+  function applyTelegramUpdate(trades, signalRecord, update, lastTick, now) {
+    const list = Array.isArray(trades) ? trades.slice() : [];
+    if (!signalRecord || !update || !update.updateId) throw new Error("Linked signal update is incomplete.");
+    const channelId = String(signalRecord.channelId || "");
+    const rootId = String(signalRecord.rootMessageId || "");
+    const linked = list.find(t => String(t.sourceChannelId || "") === channelId &&
+      String(t.sourceSignalId || "") === rootId);
+    if (!linked) throw new Error("No paper trade is linked to this Telegram root signal.");
+    if (linked.appliedUpdateIds && linked.appliedUpdateIds.includes(update.updateId)) {
+      return { trades: list, status: "DUPLICATE_IGNORED" };
+    }
+    const type = String(update.type || "").toUpperCase();
+    if (type === "CANCEL") {
+      if (linked.status !== "WAITING") throw new Error("CANCEL applies only to a waiting paper entry.");
+      linked.status = "CANCELLED";
+    } else if (type === "MODIFY_SL") {
+      applyStopUpdate(linked, update.value);
+    } else if (type === "EXIT") {
+      if (linked.status !== "ACTIVE") throw new Error("EXIT applies only to an active paper trade.");
+      let price = Number(update.price);
+      if (!Number.isFinite(price) || price <= 0) {
+        const currentTime = Number.isFinite(now) ? now : Date.now();
+        if (!isFreshTick(linked, lastTick, currentTime)) throw new Error("EXIT has no price and no matching fresh Dhan tick.");
+        price = Number(lastTick.ltp);
+      }
+      recordExit(linked, "TELEGRAM EXIT", price, linked.remainingQty, Number.isFinite(now) ? now : Date.now());
+    } else if (type === "RE_ENTRY") {
+      if (linked.status !== "CLOSED") throw new Error("RE_ENTRY is allowed only after the previous linked trade is CLOSED.");
+      const next = createTrade({
+        id: String(update.updateId), contract: {
+          index: linked.index, expiry: linked.expiry, option: linked.option, strike: linked.strike,
+          securityId: linked.securityId, segment: linked.segment,
+          lotSize: linked.totalQty / (Number(update.lots) || (linked.totalQty / (linked.totalQty / (linked.totalQty / 1))))
+        },
+        profile: linked.profile, mode: update.mode, entryMin: update.entryMin, entryMax: update.entryMax,
+        lots: update.lots || 1, stopLoss: linked.initialStopLoss, targets: linked.targets,
+        sourceChannelId: channelId, sourceSignalId: rootId
+      });
+      return { trades: addTrade(list, next), status: "RE_ENTRY_QUEUED", trade: next };
+    } else {
+      throw new Error("Unsupported Telegram update type.");
+    }
+    linked.appliedUpdateIds = (linked.appliedUpdateIds || []).concat(String(update.updateId)).slice(-100);
+    return { trades: list, status: type + "_APPLIED", trade: linked };
   }
 
   function replaceTrade(activeTrades, updatedTrade) {
@@ -294,6 +347,6 @@
 
   root.DhanMultiTradeEngine = Object.freeze({
     contractKey, parseCsvExpiry, normalizeTelegramSignal, resolveContractFromCsv, isFreshTick, createTrade, applyStopUpdate,
-    processTick, processTickForTrades, addTrade, replaceTrade
+    processTick, processTickForTrades, addTrade, applyTelegramUpdate, replaceTrade
   });
 })(typeof window !== "undefined" ? window : globalThis);
