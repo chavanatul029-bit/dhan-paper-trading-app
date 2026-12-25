@@ -278,5 +278,5 @@ test("dashboard inline JavaScript parses without syntax errors", () => {
   assert.ok(scripts.length > 0, "dashboard must contain an inline script");
   const inline = scripts.map(match => match[1]).filter(source => source.trim()).at(-1);
   assert.ok(inline, "dashboard inline script must not be empty");
-  assert.doesNotThrow(() => new vm.Script(inline, { filename: "index.html:inline-script" }));
+  try { new vm.Script(inline, { filename: "index.html:inline-script" }); } catch (error) { assert.fail(`Dashboard inline script syntax error: ${error.stack}`); }
 });
