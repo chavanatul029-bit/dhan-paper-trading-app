@@ -163,7 +163,7 @@ test("routes each fresh tick only to trades with matching security ID and segmen
   const secondContract = { ...contract, strike: 26300, securityId: "88888" };
   const second = engine.createTrade({
     contract: secondContract, profile: "NON_PREMIUM", mode: "RANGE",
-    entryMin: 200, entryMax: 205, lots: 1
+    entryMin: 200, entryMax: 205, lots: 4
   });
   const routed = engine.processTickForTrades([first, second], tick(103, 100000), 100000);
   assert.equal(routed.trades[0].status, "ACTIVE");
