@@ -274,7 +274,7 @@ test("EXIT without message price uses only a matching fresh Dhan tick", () => {
 
 test("dashboard inline JavaScript parses without syntax errors", () => {
   const html = fs.readFileSync(require("node:path").join(__dirname, "..", "index.html"), "utf8");
-  const scripts = [...html.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)];
+  const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length > 0, "dashboard must contain an inline script");
   const inline = scripts.map(match => match[1]).filter(source => source.trim()).at(-1);
   assert.ok(inline, "dashboard inline script must not be empty");
