@@ -21,5 +21,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --check multi_trade_engine.preview.js
+          node --check multi_trade_feed.preview.js
+          node --check preview/worker.js
       - name: Run paper engine regression tests
         run: node --test tests/multi_trade_engine.preview.test.js
