@@ -54,7 +54,7 @@
     const targets = Array.isArray(signal.targets) ? signal.targets.map(Number) : [];
     const stopLoss = signal.stop_loss == null ? null : Number(signal.stop_loss);
     return {
-      symbol: String(signal.symbol || "").toUpperCase().replace(/\\s+/g, " ").trim(),
+      symbol: String(signal.symbol || "").toUpperCase().replace(/\s+/g, " ").trim(),
       strike: Number(signal.strike),
       option: String(signal.option || "").toUpperCase().trim(),
       mode, entryMin, entryMax, targets, stopLoss,
