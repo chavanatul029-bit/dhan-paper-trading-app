@@ -224,3 +224,48 @@ test("allows a new channel to trade a different contract", () => {
   });
   assert.equal(engine.addTrade([first], second).length, 2);
 });
+
+test("RE_ENTRY is allowed only after close and duplicate update is idempotent", () => {
+  const old = engine.createTrade({
+    contract, profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
+    lots: 4, sourceChannelId: "channel-x", sourceSignalId: "root-77"
+  });
+  old.status = "CLOSED";
+  old.remainingQty = 0;
+  const record = { channelId: "channel-x", rootMessageId: "root-77" };
+  const update = { type: "RE_ENTRY", updateId: "root-77:88", mode: "RANGE", entryMin: 105, entryMax: 110 };
+  const first = engine.applyTelegramUpdate([old], record, update);
+  assert.equal(first.status, "RE_ENTRY_QUEUED");
+  assert.equal(first.trade.status, "WAITING");
+  assert.equal(first.trade.totalQty, 4 * contract.lotSize);
+  const repeated = engine.applyTelegramUpdate(first.trades, record, update);
+  assert.equal(repeated.status, "DUPLICATE_IGNORED");
+  assert.equal(repeated.trades.length, 2);
+});
+test("RE_ENTRY is rejected while the previous channel trade is not closed", () => {
+  const old = engine.createTrade({
+    contract, profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
+    lots: 4, sourceChannelId: "channel-y", sourceSignalId: "root-78"
+  });
+  const update = { type: "RE_ENTRY", updateId: "root-78:89", mode: "ABOVE", entryMin: 105, entryMax: null };
+  assert.throws(() => engine.applyTelegramUpdate([old], {
+    channelId: "channel-y", rootMessageId: "root-78"
+  }, update), /only after the previous linked trade is CLOSED/);
+});
+test("EXIT without message price uses only a matching fresh Dhan tick", () => {
+  const old = engine.createTrade({
+    contract, profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
+    lots: 4, sourceChannelId: "channel-z", sourceSignalId: "root-79"
+  });
+  old.status = "ACTIVE"; old.entryPrice = 100; old.remainingQty = old.totalQty;
+  const record = { channelId: "channel-z", rootMessageId: "root-79" };
+  const update = { type: "EXIT", updateId: "root-79:90" };
+  const now = 200000;
+  const staleTick = tick(112, now, { receivedAt: new Date(now - 5000).toISOString() });
+  assert.throws(() => engine.applyTelegramUpdate([old], record, update, staleTick, now), /no matching fresh Dhan tick/);
+  const freshTick = tick(112, now);
+  const result = engine.applyTelegramUpdate([old], record, update, freshTick, now);
+  assert.equal(result.status, "EXIT_APPLIED");
+  assert.equal(result.trade.status, "CLOSED");
+  assert.equal(result.trade.exitEvents.at(-1).price, 112);
+});
