@@ -101,7 +101,7 @@ test("premium requires lot multiples of four", () => {
   assert.throws(() => engine.createTrade({
     contract, profile: "PREMIUM", mode: "RANGE", entryMin: 100,
     entryMax: 105, stopLoss: 90, targets: [110, 120, 130], lots: 3
-  }), /multiples of 4/);
+  }), /exactly 4 lots/);
 });
 
 
@@ -203,24 +203,24 @@ test("rejects malformed Telegram entry rather than guessing", () => {
 test("enforces one active trade per Telegram channel", () => {
   const first = engine.createTrade({
     contract, profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
-    lots: 1, sourceChannelId: "-1001628501495", sourceSignalId: "root-a"
+    lots: 4, sourceChannelId: "-1001628501495", sourceSignalId: "root-a"
   });
   const different = engine.createTrade({
     contract: { ...contract, strike: 26100, securityId: "67890" },
     profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
-    lots: 1, sourceChannelId: "-1001628501495", sourceSignalId: "root-b"
+    lots: 4, sourceChannelId: "-1001628501495", sourceSignalId: "root-b"
   });
   assert.throws(() => engine.addTrade([first], different), /channel already has/);
 });
 test("allows a new channel to trade a different contract", () => {
   const first = engine.createTrade({
     contract, profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
-    lots: 1, sourceChannelId: "-1001628501495"
+    lots: 4, sourceChannelId: "-1001628501495"
   });
   const second = engine.createTrade({
     contract: { ...contract, strike: 26100, securityId: "67890" },
     profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
-    lots: 1, sourceChannelId: "-1004460764976"
+    lots: 4, sourceChannelId: "-1004460764976"
   });
   assert.equal(engine.addTrade([first], second).length, 2);
 });
