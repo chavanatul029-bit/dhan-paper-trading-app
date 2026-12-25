@@ -119,7 +119,7 @@ test("allows different contracts to remain active at the same time", () => {
   const otherContract = { ...contract, strike: 26100, securityId: "67890" };
   const second = engine.createTrade({
     contract: otherContract, profile: "NON_PREMIUM", mode: "RANGE",
-    entryMin: 100, entryMax: 105, lots: 2
+    entryMin: 100, entryMax: 105, lots: 4
   });
   const active = engine.addTrade([first], second);
   assert.equal(active.length, 2);
@@ -150,7 +150,7 @@ test("processing one trade does not mutate a different contract trade", () => {
   const otherContract = { ...contract, strike: 26200, securityId: "77777" };
   const second = engine.createTrade({
     contract: otherContract, profile: "NON_PREMIUM", mode: "RANGE",
-    entryMin: 200, entryMax: 205, lots: 1
+    entryMin: 200, entryMax: 205, lots: 4
   });
   engine.processTick(first, tick(103, 100000), 100000);
   assert.equal(first.status, "ACTIVE");
