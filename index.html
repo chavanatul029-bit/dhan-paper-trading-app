@@ -250,6 +250,7 @@ input[type=file]{background:#334155}
 <p class="small">Latest signals received from the selected Finobulls channels. This screen is read-only: loading a signal does not start a Paper Trade.</p>
 <div class="history-actions">
 <button class="find" onclick="loadTelegramSignals()">REFRESH TELEGRAM SIGNALS</button>
+<button class="find" onclick="importTelegramSignalsToPaperQueue()">IMPORT NEW SIGNALS TO WAITING PAPER QUEUE</button>
 <button class="clear-history" onclick="clearTelegramSyncKey()">CLEAR TELEGRAM KEY FROM THIS SESSION</button>
 </div>
 <p id="telegramSignalsStatus" class="result">Not loaded yet.</p>
@@ -1610,6 +1611,47 @@ async function loadTelegramSignals(){
     el("telegramSignalsStatus").innerText="Loaded "+items.length+" signal record(s). Read-only; no Paper Trade was started.";
   }catch(error){
     el("telegramSignalsStatus").innerText="Could not load Telegram signals: "+(error?.message||"Network error");
+  }
+}
+
+async function importTelegramSignalsToPaperQueue(){
+  const status=el("telegramSignalsStatus");
+  const Engine=window.DhanMultiTradeEngine;
+  if(!Engine){status.innerText="Paper engine file is not loaded.";return;}
+  if(!Array.isArray(contractRows)||!contractRows.length){
+    status.innerText="Load the official Dhan CSV first. No Telegram signal was imported.";return;
+  }
+  status.innerText="Fetching new Telegram signals for manual paper-queue import...";
+  try{
+    const payload=await telegramGet("/telegram-signal");
+    const records=telegramArray(payload,["signals","items"]);
+    let added=0, skipped=0;
+    for(const record of records){
+      try{
+        const signal=record&&record.signal;
+        const channelId=String(record?.channelId||"");
+        const rootMessageId=String(record?.rootMessageId||"");
+        if(!signal||!rootMessageId||!["-1001628501495","-1004460764976"].includes(channelId)){skipped++;continue;}
+        if(localMultiTradePreviews.some(t=>t.sourceChannelId===channelId&&t.sourceSignalId===rootMessageId)){skipped++;continue;}
+        const normalized=Engine.normalizeTelegramSignal(signal);
+        const contract=Engine.resolveContractFromCsv(contractRows,normalized);
+        const premium=normalized.profile==="PREMIUM";
+        const lots=premium?4:1;
+        const trade=Engine.createTrade({
+          contract,profile:normalized.profile,mode:normalized.mode,
+          entryMin:normalized.entryMin,entryMax:normalized.entryMax,
+          stopLoss:normalized.stopLoss,targets:normalized.targets,lots,
+          sourceChannelId:channelId,sourceSignalId:rootMessageId
+        });
+        localMultiTradePreviews=Engine.addTrade(localMultiTradePreviews,trade);
+        added++;
+      }catch(error){skipped++;console.warn("Telegram paper import skipped:",error?.message||error);}
+    }
+    localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+    renderLocalMultiTradePreview();
+    status.innerText="Manual import finished: "+added+" WAITING paper trade(s) added; "+skipped+" skipped. No entry executed. Archive was not read.";
+  }catch(error){
+    status.innerText="Telegram import failed: "+(error?.message||"Network error");
   }
 }
 
