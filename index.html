@@ -251,6 +251,7 @@ input[type=file]{background:#334155}
 <div class="history-actions">
 <button class="find" onclick="loadTelegramSignals()">REFRESH TELEGRAM SIGNALS</button>
 <button class="find" onclick="importTelegramSignalsToPaperQueue()">IMPORT NEW SIGNALS TO WAITING PAPER QUEUE</button>
+<button class="find" onclick="processTelegramSignalUpdates()">PROCESS TELEGRAM EXIT / SL / RE-ENTRY UPDATES</button>
 <button class="clear-history" onclick="clearTelegramSyncKey()">CLEAR TELEGRAM KEY FROM THIS SESSION</button>
 </div>
 <p id="telegramSignalsStatus" class="result">Not loaded yet.</p>
@@ -1652,6 +1653,48 @@ async function importTelegramSignalsToPaperQueue(){
     status.innerText="Manual import finished: "+added+" WAITING paper trade(s) added; "+skipped+" skipped. No entry executed. Archive was not read.";
   }catch(error){
     status.innerText="Telegram import failed: "+(error?.message||"Network error");
+  }
+}
+
+async function processTelegramSignalUpdates(){
+  const status=el("telegramSignalsStatus");
+  const Engine=window.DhanMultiTradeEngine;
+  if(!Engine){status.innerText="Paper engine file is not loaded.";return;}
+  status.innerText="Checking Telegram updates linked to existing paper trades...";
+  try{
+    const payload=await telegramGet("/telegram-signal");
+    const records=telegramArray(payload,["signals","items"]);
+    let applied=0, duplicate=0, waiting=0, skipped=0;
+    for(const record of records){
+      const channelId=String(record?.channelId||"");
+      const rootMessageId=String(record?.rootMessageId||"");
+      const updates=Array.isArray(record?.updates)?record.updates:[];
+      if(!rootMessageId||!updates.length)continue;
+      for(const update of updates){
+        try{
+          const linked=localMultiTradePreviews.find(t=>t.sourceChannelId===channelId&&t.sourceSignalId===rootMessageId);
+          if(!linked){skipped++;continue;}
+          if((linked.appliedUpdateIds||[]).includes(String(update.updateId))){duplicate++;continue;}
+          const tick=update.type==="EXIT"&&localMultiTradeFeedManager
+            ? localMultiTradeFeedManager.latestTick(linked.securityId,linked.segment) : null;
+          const result=Engine.applyTelegramUpdate(localMultiTradePreviews,{
+            channelId,rootMessageId
+          },update,tick,Date.now());
+          localMultiTradePreviews=result.trades;
+          if(result.status==="DUPLICATE_IGNORED")duplicate++;
+          else {applied++;if(result.status==="RE_ENTRY_QUEUED")waiting++;}
+        }catch(error){
+          skipped++;
+          console.warn("Telegram update not applied:",update?.updateId,error?.message||error);
+        }
+      }
+    }
+    localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+    renderLocalMultiTradePreview();
+    status.innerText="Telegram updates checked: "+applied+" applied; "+duplicate+" already applied; "+skipped+" skipped. "+waiting+" RE-ENTRY waiting record(s) added. EXIT without a matching fresh Dhan tick is not applied.";
+    if(waiting)status.innerText+=" Stop and restart Preview Feed to subscribe to the new RE-ENTRY contract.";
+  }catch(error){
+    status.innerText="Telegram update check failed: "+(error?.message||"Network error");
   }
 }
 
