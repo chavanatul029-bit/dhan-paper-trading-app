@@ -12,7 +12,7 @@
     const onStatus=options&&options.onStatus||function(){};
     if(!Engine||typeof Engine.processTickForTrades!=="function") throw new Error("Multi-trade engine is required.");
     if(typeof WebSocketImpl!=="function"||typeof fetchImpl!=="function") throw new Error("WebSocket and fetch implementations are required.");
-    let sockets=new Map(), trades=[], stopped=true;
+    let sockets=new Map(), trades=[], stopped=true, latestTicks=new Map();
     function key(t){return String(t.segment)+"|"+String(t.securityId);}
     function stopOne(k){const ws=sockets.get(k);if(ws){sockets.delete(k);try{ws.close();}catch(_){}}}
     function stop(){stopped=true;for(const k of Array.from(sockets.keys()))stopOne(k);onStatus("STOPPED");}
@@ -49,6 +49,7 @@
           if(sockets.get(k)!==ws||stopped)return;
           let message;try{message=JSON.parse(event.data);}catch(_){onStatus("IGNORED INVALID JSON "+k);return;}
           const tick=message&&(message.lastTick||message.tick||message);
+          if(tick&&tick.securityId!=null&&tick.segment) latestTicks.set(String(tick.segment)+"|"+String(tick.securityId),tick);
           const result=Engine.processTickForTrades(trades,tick,Date.now());
           if(result.results.length){
             trades=result.trades;
@@ -62,7 +63,7 @@
       await Promise.all(jobs);
       return sockets.size;
     }
-    return Object.freeze({start,stop,snapshot:()=>trades.slice(),get connectionCount(){return sockets.size;}});
+    return Object.freeze({start,stop,snapshot:()=>trades.slice(),latestTick:(securityId,segment)=>latestTicks.get(String(segment)+"|"+String(securityId))||null,get connectionCount(){return sockets.size;}});
   }
   root.DhanMultiTradeFeedPreview=Object.freeze({createFeedManager});
 })(typeof window!=="undefined"?window:globalThis);
