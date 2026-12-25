@@ -171,3 +171,56 @@ test("routes each fresh tick only to trades with matching security ID and segmen
   assert.equal(routed.results.length, 1);
   assert.equal(routed.results[0].tradeId, first.id);
 });
+
+test("normalizes actual Telegram Reader BUYING RANGE payload", () => {
+  const normalized = engine.normalizeTelegramSignal({
+    symbol: "BANK NIFTY", strike: 60000, option: "PE",
+    entry: { type: "BUYING RANGE", low: 210, high: 225 }
+  });
+  assert.equal(normalized.symbol, "BANK NIFTY");
+  assert.equal(normalized.mode, "RANGE");
+  assert.equal(normalized.entryMin, 210);
+  assert.equal(normalized.entryMax, 225);
+  assert.equal(normalized.profile, "NON_PREMIUM");
+});
+test("normalizes Premium BUY ABOVE payload", () => {
+  const normalized = engine.normalizeTelegramSignal({
+    symbol: "NIFTY", strike: 26000, option: "CE",
+    entry: { type: "BUY ABOVE", price: 180 },
+    stop_loss: 150, targets: [210, 230, 250]
+  });
+  assert.equal(normalized.mode, "ABOVE");
+  assert.equal(normalized.entryMin, 180);
+  assert.equal(normalized.stopLoss, 150);
+  assert.deepEqual(normalized.targets, [210, 230, 250]);
+  assert.equal(normalized.profile, "PREMIUM");
+});
+test("rejects malformed Telegram entry rather than guessing", () => {
+  assert.throws(() => engine.normalizeTelegramSignal({
+    symbol: "NIFTY", strike: 26000, option: "CE"
+  }), /BUYING RANGE or BUY ABOVE/);
+});
+test("enforces one active trade per Telegram channel", () => {
+  const first = engine.createTrade({
+    contract, profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
+    lots: 1, sourceChannelId: "-1001628501495", sourceSignalId: "root-a"
+  });
+  const different = engine.createTrade({
+    contract: { ...contract, strike: 26100, securityId: "67890" },
+    profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
+    lots: 1, sourceChannelId: "-1001628501495", sourceSignalId: "root-b"
+  });
+  assert.throws(() => engine.addTrade([first], different), /channel already has/);
+});
+test("allows a new channel to trade a different contract", () => {
+  const first = engine.createTrade({
+    contract, profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
+    lots: 1, sourceChannelId: "-1001628501495"
+  });
+  const second = engine.createTrade({
+    contract: { ...contract, strike: 26100, securityId: "67890" },
+    profile: "NON_PREMIUM", mode: "ABOVE", entryMin: 100,
+    lots: 1, sourceChannelId: "-1004460764976"
+  });
+  assert.equal(engine.addTrade([first], second).length, 2);
+});
