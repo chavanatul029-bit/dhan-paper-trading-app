@@ -760,13 +760,24 @@ var DhanLive = class extends DurableObject {
         );
         const updateValue = Number(incoming.update.value);
 
+        const reEntryMode = String(incoming.update.mode || "").toUpperCase();
+        const entryMin = Number(incoming.update.entryMin);
+        const entryMax = incoming.update.entryMax == null ? null : Number(incoming.update.entryMax);
+        const validReEntry =
+          updateType === "RE_ENTRY" &&
+          ["RANGE", "ABOVE"].includes(reEntryMode) &&
+          Number.isFinite(entryMin) && entryMin > 0 &&
+          (reEntryMode === "ABOVE"
+            ? entryMax === null
+            : Number.isFinite(entryMax) && entryMax >= entryMin);
+
         if (
-          !["CANCEL", "MODIFY_SL"].includes(updateType) ||
+          !["CANCEL", "MODIFY_SL", "EXIT", "RE_ENTRY"].includes(updateType) ||
           !/^\d+$/.test(messageId) ||
-          (
-            updateType === "MODIFY_SL" &&
-            (!Number.isFinite(updateValue) || updateValue <= 0)
-          )
+          (updateType === "MODIFY_SL" && (!Number.isFinite(updateValue) || updateValue <= 0)) ||
+          (updateType === "EXIT" && incoming.update.reason != null &&
+            !["MANUAL_EXIT", "STOP_LOSS_HIT", "TARGET_EXIT", "TIME_EXIT"].includes(String(incoming.update.reason))) ||
+          (updateType === "RE_ENTRY" && !validReEntry)
         ) {
           return Response.json(
             { ok: false, error: "invalid_signal_update" },
@@ -796,6 +807,12 @@ var DhanLive = class extends DurableObject {
             type: updateType,
             ...(updateType === "MODIFY_SL"
               ? { value: updateValue }
+              : {}),
+            ...(updateType === "EXIT"
+              ? { reason: String(incoming.update.reason || "MANUAL_EXIT") }
+              : {}),
+            ...(updateType === "RE_ENTRY"
+              ? { mode: reEntryMode, entryMin, entryMax }
               : {}),
             receivedAt: new Date().toISOString()
           });
