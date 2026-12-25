@@ -34,6 +34,34 @@
     return null;
   }
 
+  // Convert the reader's documented payload into engine entry fields without guessing.
+  function normalizeTelegramSignal(signal) {
+    if (!signal || typeof signal !== "object") throw new Error("Telegram signal is missing.");
+    const entry = signal.entry || {};
+    const type = String(entry.type || "").toUpperCase();
+    let mode, entryMin, entryMax = null;
+    if (type === "BUYING RANGE") {
+      mode = "RANGE"; entryMin = Number(entry.low); entryMax = Number(entry.high);
+    } else if (type === "BUY ABOVE") {
+      mode = "ABOVE"; entryMin = Number(entry.price);
+    } else {
+      throw new Error("Telegram entry must be BUYING RANGE or BUY ABOVE.");
+    }
+    if (!Number.isFinite(entryMin) || entryMin <= 0 ||
+        (mode === "RANGE" && (!Number.isFinite(entryMax) || entryMax < entryMin))) {
+      throw new Error("Telegram entry range/trigger is invalid.");
+    }
+    const targets = Array.isArray(signal.targets) ? signal.targets.map(Number) : [];
+    const stopLoss = signal.stop_loss == null ? null : Number(signal.stop_loss);
+    return {
+      symbol: String(signal.symbol || "").toUpperCase().replace(/\\s+/g, " ").trim(),
+      strike: Number(signal.strike),
+      option: String(signal.option || "").toUpperCase().trim(),
+      mode, entryMin, entryMax, targets, stopLoss,
+      profile: signal.targets && signal.stop_loss != null ? "PREMIUM" : "NON_PREMIUM"
+    };
+  }
+
   function resolveContractFromCsv(rows, signal, now) {
     if (!Array.isArray(rows) || !rows.length) throw new Error("Official Dhan CSV is not loaded.");
     if (!signal || !["NIFTY", "BANK NIFTY", "SENSEX"].includes(String(signal.symbol || "").toUpperCase()) ||
@@ -265,7 +293,7 @@
   }
 
   root.DhanMultiTradeEngine = Object.freeze({
-    contractKey, parseCsvExpiry, resolveContractFromCsv, isFreshTick, createTrade, applyStopUpdate,
+    contractKey, parseCsvExpiry, normalizeTelegramSignal, resolveContractFromCsv, isFreshTick, createTrade, applyStopUpdate,
     processTick, processTickForTrades, addTrade, replaceTrade
   });
 })(typeof window !== "undefined" ? window : globalThis);
