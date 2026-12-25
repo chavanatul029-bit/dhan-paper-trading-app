@@ -146,7 +146,7 @@
       id: String(input.id || (Date.now().toString(36) + Math.random().toString(36).slice(2))),
       contractKey: key, index: input.contract.index, expiry: input.contract.expiry,
       option: input.contract.option, strike: input.contract.strike,
-      securityId: String(input.contract.securityId),
+      securityId: String(input.contract.securityId), lotSize,
       segment: input.contract.segment || (String(input.contract.index).toUpperCase() === "SENSEX" ? "BSE_FNO" : "NSE_FNO"),
       profile, sourceChannelId: input.sourceChannelId || null, sourceSignalId: input.sourceSignalId || null,
       mode, entryMin, entryMax, status: "WAITING",
@@ -325,10 +325,10 @@
         id: String(update.updateId), contract: {
           index: linked.index, expiry: linked.expiry, option: linked.option, strike: linked.strike,
           securityId: linked.securityId, segment: linked.segment,
-          lotSize: linked.totalQty / (Number(update.lots) || (linked.totalQty / (linked.totalQty / (linked.totalQty / 1))))
+          lotSize: linked.lotSize
         },
         profile: linked.profile, mode: update.mode, entryMin: update.entryMin, entryMax: update.entryMax,
-        lots: update.lots || 1, stopLoss: linked.initialStopLoss, targets: linked.targets,
+        lots: update.lots || (linked.totalQty / linked.lotSize), stopLoss: linked.initialStopLoss, targets: linked.targets,
         sourceChannelId: channelId, sourceSignalId: rootId
       });
       return { trades: addTrade(list, next), status: "RE_ENTRY_QUEUED", trade: next };
