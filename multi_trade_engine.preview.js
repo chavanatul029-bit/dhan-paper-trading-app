@@ -21,6 +21,60 @@
     ].join("|");
   }
 
+  // Resolve Telegram instrument fields against the official Dhan CSV only.
+  // Never guess security IDs, lot sizes, or expiries from the signal text.
+  function parseCsvExpiry(value) {
+    const s = String(value || "").trim();
+    let m = s.match(/^(\\d{2})[-/](\\d{2})[-/](\\d{4})/);
+    if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+    m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    m = s.match(/^(\\d{4})(\\d{2})(\\d{2})$/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return null;
+  }
+
+  function resolveContractFromCsv(rows, signal, now) {
+    if (!Array.isArray(rows) || !rows.length) throw new Error("Official Dhan CSV is not loaded.");
+    if (!signal || !["NIFTY", "BANK NIFTY", "SENSEX"].includes(String(signal.symbol || "").toUpperCase()) ||
+        !Number.isFinite(Number(signal.strike)) || !["CE", "PE"].includes(String(signal.option || "").toUpperCase())) {
+      throw new Error("Telegram instrument fields are incomplete or invalid.");
+    }
+    const index = String(signal.symbol).toUpperCase();
+    const option = String(signal.option).toUpperCase();
+    const strike = Number(signal.strike);
+    const expectedFlag = index === "BANK NIFTY" ? "M" : "W";
+    const today = new Date(Number.isFinite(now) ? now : Date.now());
+    today.setHours(0, 0, 0, 0);
+    const matches = rows.map(row => {
+      const trading = String(row.SEM_TRADING_SYMBOL || "").toUpperCase().trim();
+      const rowIndex = /^BANKNIFTY(?:-|$)/.test(trading) ? "BANK NIFTY" :
+        /^NIFTY(?:-|$)/.test(trading) ? "NIFTY" :
+        /^SENSEX(?:-|$)/.test(trading) ? "SENSEX" : "";
+      const expiry = parseCsvExpiry(row.SEM_EXPIRY_DATE);
+      const securityId = String(row.SEM_SMST_SECURITY_ID || "").trim();
+      const lotSize = Number(row.SEM_LOT_UNITS);
+      if (rowIndex !== index || String(row.SEM_OPTION_TYPE || "").toUpperCase().trim() !== option ||
+          Math.abs(Number(row.SEM_STRIKE_PRICE) - strike) >= 0.001 ||
+          String(row.SEM_EXPIRY_FLAG || "").toUpperCase().trim() !== expectedFlag ||
+          !/^\\d+$/.test(securityId) || !Number.isInteger(lotSize) || lotSize <= 0 ||
+          !expiry || expiry < today) return null;
+      return { row, expiry, securityId, lotSize };
+    }).filter(Boolean).sort((a, b) => a.expiry - b.expiry);
+    if (!matches.length) throw new Error("No future CSV-verified contract matches this Telegram instrument.");
+    const chosen = matches[0];
+    const expiry = chosen.expiry;
+    const date = [expiry.getFullYear(), String(expiry.getMonth()+1).padStart(2,"0"), String(expiry.getDate()).padStart(2,"0")].join("-");
+    return {
+      index, option, strike, expiry: date, securityId: chosen.securityId,
+      lotSize: chosen.lotSize,
+      tradingSymbol: String(chosen.row.SEM_TRADING_SYMBOL || ""),
+      exchange: String(chosen.row.SEM_EXM_EXCH_ID || ""),
+      segment: String(chosen.row.SEM_SEGMENT || (index === "SENSEX" ? "BSE_FNO" : "NSE_FNO")),
+      expiryFlag: expectedFlag
+    };
+  }
+
   function isFreshTick(trade, tick, now) {
     if (!trade || !tick || !Number.isFinite(Number(tick.ltp)) || Number(tick.ltp) <= 0) return false;
     if (String(tick.securityId) !== String(trade.securityId) || tick.segment !== trade.segment) return false;
@@ -211,7 +265,7 @@
   }
 
   root.DhanMultiTradeEngine = Object.freeze({
-    contractKey, isFreshTick, createTrade, applyStopUpdate,
+    contractKey, parseCsvExpiry, resolveContractFromCsv, isFreshTick, createTrade, applyStopUpdate,
     processTick, processTickForTrades, addTrade, replaceTrade
   });
 })(typeof window !== "undefined" ? window : globalThis);
