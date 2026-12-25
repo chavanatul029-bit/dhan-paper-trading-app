@@ -32,3 +32,14 @@ test("status updates are not new entries", () => {
     assert.notEqual(parse(s).type, "RE_ENTRY");
   }
 });
+
+test("SL hit is an exit, not an SL modification", () => {
+  const r = parse("SL hit 134");
+  assert.equal(r.type, "EXIT");
+  assert.equal(r.price, 134);
+});
+test("targets do not absorb the SL value on the next line", () => {
+  const r = parse("TARGET - 163, 185, 215\nSL - 110");
+  assert.deepEqual(r.targets, [163, 185, 215]);
+  assert.equal(r.stopLoss, 110);
+});
