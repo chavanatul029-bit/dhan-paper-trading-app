@@ -1711,7 +1711,8 @@ async function loadTelegramArchive(){
 }
 
 /* Multi-trade preview engine load check; this does not activate trading. */
-if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";\nif(el("multiTradeFeedEngineStatus")) el("multiTradeFeedEngineStatus").innerText=window.DhanMultiTradeFeedPreview ? "LOADED – PER-CONTRACT SOCKET COORDINATOR" : "NOT LOADED – CHECK FILE";
+if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";
+if(el("multiTradeFeedEngineStatus")) el("multiTradeFeedEngineStatus").innerText=window.DhanMultiTradeFeedPreview ? "LOADED – PER-CONTRACT SOCKET COORDINATOR" : "NOT LOADED – CHECK FILE";
 
 /* Local-only multi-trade preview queue. It never processes ticks or starts entries. */
 const MULTI_PREVIEW_STORAGE_KEY="dhanMultiTradeLocalPreviewV1";
