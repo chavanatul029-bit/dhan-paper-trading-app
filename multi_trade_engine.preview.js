@@ -333,7 +333,9 @@
         lots: update.lots || (linked.totalQty / linked.lotSize), stopLoss: linked.initialStopLoss, targets: linked.targets,
         sourceChannelId: channelId, sourceSignalId: rootId
       });
-      return { trades: addTrade(list, next), status: "RE_ENTRY_QUEUED", trade: next };
+      const withReEntry = addTrade(list, next);
+      linked.appliedUpdateIds = (linked.appliedUpdateIds || []).concat(String(update.updateId)).slice(-100);
+      return { trades: withReEntry, status: "RE_ENTRY_QUEUED", trade: next };
     } else {
       throw new Error("Unsupported Telegram update type.");
     }
