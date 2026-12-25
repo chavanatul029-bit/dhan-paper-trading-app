@@ -50,3 +50,16 @@ test("rejects Telegram signal with missing/invalid entry payload", () => {
   assert.throws(() => Engine.normalizeTelegramSignal({symbol:"NIFTY",strike:26000,option:"CE"}), /BUYING RANGE or BUY ABOVE/);
   assert.throws(() => Engine.normalizeTelegramSignal({symbol:"NIFTY",strike:26000,option:"CE",entry:{type:"BUYING RANGE",low:220,high:200}}), /invalid/);
 });
+
+test("blocks a second live trade from the same Telegram channel", () => {
+  const contract = Engine.resolveContractFromCsv(rows, {symbol:"NIFTY",strike:26000,option:"CE"}, today);
+  const first = Engine.createTrade({contract, profile:"NON_PREMIUM", mode:"ABOVE", entryMin:100, lots:1, sourceChannelId:"-1001628501495", sourceSignalId:"root-1"});
+  const second = Engine.createTrade({contract:{...contract, strike:26050, securityId:"12346"}, profile:"NON_PREMIUM", mode:"ABOVE", entryMin:100, lots:1, sourceChannelId:"-1001628501495", sourceSignalId:"root-2"});
+  assert.throws(() => Engine.addTrade([first], second), /channel already has/);
+});
+test("blocks same-contract duplicates but permits a different channel", () => {
+  const contract = Engine.resolveContractFromCsv(rows, {symbol:"NIFTY",strike:26000,option:"CE"}, today);
+  const first = Engine.createTrade({contract, profile:"NON_PREMIUM", mode:"ABOVE", entryMin:100, lots:1, sourceChannelId:"A"});
+  const duplicate = Engine.createTrade({contract, profile:"NON_PREMIUM", mode:"ABOVE", entryMin:100, lots:1, sourceChannelId:"B"});
+  assert.throws(() => Engine.addTrade([first], duplicate), /exact contract/);
+});
