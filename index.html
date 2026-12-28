@@ -443,7 +443,9 @@ function findContract(){
   const index=el("index").value, option=el("option").value, strike=numberValue(el("strike").value);
   if(!Number.isFinite(strike)){ clearSelectedContract("Please enter a valid strike price."); return; }
 
-  const expectedFlag=expectedExpiryFlag(index);
+  // Include both weekly and monthly contracts. In a monthly-expiry week,
+  // the current-week contract may be flagged M (not W) in Dhan's official CSV.
+  const allowedExpiryFlags = index==="BANK NIFTY" ? ["M"] : ["W","M"];
   const matches=contractRows.filter(row=>{
     const rowIndex=getUnderlying(row);
     const rowOption=String(row.SEM_OPTION_TYPE || "").trim().toUpperCase();
@@ -453,7 +455,7 @@ function findContract(){
     const lotSize=numberValue(row.SEM_LOT_UNITS);
     const expiry=parseExpiry(row.SEM_EXPIRY_DATE);
     return rowIndex===index && rowOption===option && Number.isFinite(rowStrike) &&
-      Math.abs(rowStrike-strike)<0.001 && rowFlag===expectedFlag && securityId!=="" &&
+      Math.abs(rowStrike-strike)<0.001 && allowedExpiryFlags.includes(rowFlag) && securityId!=="" &&
       Number.isFinite(lotSize) && lotSize>0 && expiry!==null;
   });
 
@@ -473,10 +475,11 @@ function findContract(){
     segment:chosen.SEM_SEGMENT || "",expiryFlag:chosen.SEM_EXPIRY_FLAG || ""};
 
   el("expiry").value=selectedContract.expiry;
-  el("expiryInfo").innerText="Verified from CSV: "+(expectedFlag==="W"?"Weekly expiry":"Monthly expiry");
+  const chosenExpiryFlag=String(chosen.SEM_EXPIRY_FLAG||"").trim().toUpperCase();
+  el("expiryInfo").innerText="Verified from CSV: "+(chosenExpiryFlag==="W"?"Weekly expiry":"Monthly expiry")+". Earliest available current-week expiry selected.";
   el("contractResult").innerText="CONTRACT FOUND AND VERIFIED FROM CSV\n\n"+
     "Index: "+index+"\nOption: "+option+"\nStrike: "+strike+"\nExpiry: "+selectedContract.expiry+
-    "\nExpiry Type: "+(expectedFlag==="W"?"Weekly":"Monthly")+"\nLot Size: "+lotSize+
+    "\nExpiry Type: "+(chosenExpiryFlag==="W"?"Weekly":"Monthly")+"\nLot Size: "+lotSize+
     "\nDhan Security ID: "+securityId+"\nTrading Symbol: "+(selectedContract.tradingSymbol||"Not available")+
     "\nExchange: "+selectedContract.exchange+"\nSegment: "+selectedContract.segment+
     "\n\nContract details are read from your uploaded CSV. Starting authenticated Dhan feed connection...";
