@@ -16,6 +16,16 @@
     if(!Engine||typeof Engine.processTickForTrades!=="function") throw new Error("Multi-trade engine is required.");
     if(typeof WebSocketImpl!=="function"||typeof fetchImpl!=="function") throw new Error("WebSocket and fetch implementations are required.");
     let sockets=new Map(),trades=[],stopped=true,latestTicks=new Map(),retryTimers=new Map(),retryCounts=new Map(),baseUrl=null,sessionTimer=null;
+    function startSessionTimer(){
+      if(sessionTimer!==null||typeof Engine.markSessionExitPending!=="function")return;
+      const checkSessionExit=()=>{
+        const result=Engine.markSessionExitPending(trades,nowFn());
+        if(result.results.length){trades=result.trades;onUpdate(trades,result.results);}
+      };
+      checkSessionExit();
+      sessionTimer=setInterval(checkSessionExit,1000);
+    }
+    function stopSessionTimer(){if(sessionTimer!==null){clearInterval(sessionTimer);sessionTimer=null;}}
     function key(t){return String(t.segment)+"|"+String(t.securityId);}
     function hasLiveTrade(k){return trades.some(t=>t&&key(t)===k&&["WAITING","ACTIVE"].includes(t.status));}
     function stopOne(k){
@@ -23,7 +33,7 @@
       retryCounts.delete(k);
       const ws=sockets.get(k);if(ws){sockets.delete(k);try{ws.close();}catch(_){}}
     }
-    function stop(){stopped=true;if(sessionTimer!==null){clearInterval(sessionTimer);sessionTimer=null;}for(const k of new Set([...sockets.keys(),...retryTimers.keys()]))stopOne(k);onStatus("STOPPED");}
+    function stop(){stopped=true;stopSessionTimer();for(const k of new Set([...sockets.keys(),...retryTimers.keys()]))stopOne(k);onStatus("STOPPED");}
     function scheduleReconnect(k,t){
       if(stopped||!hasLiveTrade(k)||retryTimers.has(k))return;
       const attempt=retryCounts.get(k)||0;
@@ -77,7 +87,7 @@
       trades.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).forEach(t=>wanted.set(key(t),t));
       for(const k of new Set([...sockets.keys(),...retryTimers.keys()])) if(!wanted.has(k)) stopOne(k);
       if(stopped)return 0;
-      if(!wanted.size&&sessionTimer!==null){clearInterval(sessionTimer);sessionTimer=null;}
+      if(wanted.size)startSessionTimer();else stopSessionTimer();
       await Promise.all([...wanted.entries()].map(([k,t])=>subscribeOne(k,t)));
       return sockets.size;
     }
@@ -90,14 +100,7 @@
       const wanted=new Map();trades.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).forEach(t=>wanted.set(key(t),t));
       if(!wanted.size){onStatus("NO WAITING OR ACTIVE TRADES");return 0;}
       onStatus("STARTING "+wanted.size+" CONTRACT FEED(S)");
-      if(typeof Engine.markSessionExitPending==="function"){
-        const checkSessionExit=()=>{
-          const result=Engine.markSessionExitPending(trades,nowFn());
-          if(result.results.length){trades=result.trades;onUpdate(trades,result.results);}
-        };
-        checkSessionExit();
-        sessionTimer=setInterval(checkSessionExit,1000);
-      }
+      startSessionTimer();
       await Promise.all([...wanted.entries()].map(([k,t])=>subscribeOne(k,t)));
       return sockets.size;
     }
