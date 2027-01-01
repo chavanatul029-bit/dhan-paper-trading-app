@@ -1821,14 +1821,16 @@ function addLocalMultiTradePreview(){
     localMultiTradePreviews=Engine.addTrade(localMultiTradePreviews,trade);
     localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
     if(localMultiTradeFeedManager) localMultiTradeFeedManager.updateTrades(localMultiTradePreviews).catch(error=>{el("multiTradeFeedStatus").innerText="New contract feed not subscribed: "+(error?.message||"error");});
+    scheduleMultiTradeCloudPush();
     renderLocalMultiTradePreview();
-    el("multiTradeLocalStatus").innerText="Added "+trade.index+" "+trade.expiry+" "+trade.option+" "+trade.strike+" as WAITING local preview. No entry has occurred.";
+    el("multiTradeLocalStatus").innerText="Added "+trade.index+" "+trade.expiry+" "+trade.option+" "+trade.strike+" as WAITING paper trade. Entry occurs only on a fresh matching Dhan tick.";
   }catch(error){
     el("multiTradeLocalStatus").innerText="Not added: "+(error?.message||"Invalid setup");
   }
 }
 function clearLocalMultiTradePreview(){
-  if(!confirm("Clear only the local multi-trade preview queue? This does not affect the existing single trade or cloud history.")) return;
+  if(!confirm("Clear only this device's local multi-trade queue? Cloud active trades are retained and will be restored on the next sync.")) return;
+  stopLocalMultiTradeFeed();
   localMultiTradePreviews=[];
   try{localStorage.removeItem(MULTI_PREVIEW_STORAGE_KEY);}catch(_){}
   renderLocalMultiTradePreview();
