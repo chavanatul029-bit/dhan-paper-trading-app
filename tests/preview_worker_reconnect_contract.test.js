@@ -24,3 +24,10 @@ test("upstream close and error both notify browser clients so they can reconnect
   assert.match(source, /addEventListener\("error",[\s\S]{0,1300}this\.closeBrowserStreams\(failedKeys, 1012/);
   assert.match(source, /ws\.close\(1012, "Dhan upstream socket error"\)/);
 });
+
+test("parallel contract subscriptions are serialized onto one upstream Dhan socket", () => {
+  assert.match(source, /this\.subscriptionQueue = Promise\.resolve\(\)/);
+  assert.match(source, /const previousSubscription = this\.subscriptionQueue/);
+  assert.match(source, /await previousSubscription/);
+  assert.match(source, /releaseSubscription\(\)/);
+});
