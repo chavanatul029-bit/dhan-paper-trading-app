@@ -282,20 +282,55 @@
   }
 
   // Apply one genuine feed tick only to matching trades; unrelated contracts stay untouched.
-  function processTickForTrades(activeTrades, tick, now) {
+  function getRiskSnapshot(activeTrades, latestTicks, now, excludeTradeId) {
     const list = Array.isArray(activeTrades) ? activeTrades : [];
-    const results = [];
-    const updated = list.map(trade => {
-      if (!trade || String(trade.securityId) !== String(tick?.securityId) || trade.segment !== tick?.segment) {
-        return trade;
+    const dayKey = istClockKey(now);
+    let capitalReserved = 0, realizedToday = 0, unrealizedOpen = 0, allOpenTicksFresh = true;
+    const tickFor = trade => latestTicks instanceof Map ? latestTicks.get(String(trade.segment)+"|"+String(trade.securityId)) : (latestTicks && latestTicks[String(trade.segment)+"|"+String(trade.securityId)]);
+    for (const trade of list) {
+      if (!trade) continue;
+      for (const event of (trade.exitEvents || [])) {
+        const eventTime = Date.parse(event.at || "");
+        if (Number.isFinite(eventTime) && istClockKey(eventTime) === dayKey && Number.isFinite(Number(event.price)) && Number.isFinite(Number(event.quantity))) realizedToday += (Number(event.price)-Number(trade.entryPrice||0))*Number(event.quantity);
       }
-      const result = processTick(trade, tick, now);
-      if (!result.ignored) results.push({ tradeId: trade.id, events: result.events });
-      return result.trade;
-    });
-    return { trades: updated, results };
+      if (trade.id === excludeTradeId) continue;
+      if (trade.status === "WAITING") { const reserve = trade.mode === "RANGE" ? Number(trade.entryMax) : Number(trade.entryMin); capitalReserved += Math.max(0,reserve)*Number(trade.totalQty||0); }
+      else if (trade.status === "ACTIVE") {
+        capitalReserved += Math.max(0,Number(trade.entryPrice||0))*Number(trade.remainingQty||0);
+        const latest=tickFor(trade);
+        if (!isFreshTick(trade,latest,now)) allOpenTicksFresh=false;
+        else unrealizedOpen += (Number(latest.ltp)-Number(trade.entryPrice))*Number(trade.remainingQty||0);
+      }
+    }
+    return {capitalReserved,realizedToday,unrealizedOpen,dailyPnL:realizedToday+unrealizedOpen,allOpenTicksFresh,capitalLimit:PAPER_CAPITAL_LIMIT,dailyLossLimit:DAILY_LOSS_LIMIT};
   }
 
+  function processTickForTrades(activeTrades, tick, now, latestTicks) {
+    const list=Array.isArray(activeTrades)?activeTrades:[];
+    const currentTime=Number.isFinite(now)?now:Date.now();
+    const tickMap=latestTicks instanceof Map?latestTicks:new Map(Object.entries(latestTicks||{}));
+    if(tick&&tick.securityId!=null&&tick.segment) tickMap.set(String(tick.segment)+"|"+String(tick.securityId),tick);
+    const results=[];
+    const updated=list.map(trade=>{
+      if(!trade||String(trade.securityId)!==String(tick?.securityId)||trade.segment!==tick?.segment) return trade;
+      if(trade.status==="WAITING"&&isFreshTick(trade,tick,currentTime)){
+        const ltp=Number(tick.ltp);
+        const reached=trade.mode==="RANGE"?(ltp>=Number(trade.entryMin)&&ltp<=Number(trade.entryMax)):(ltp>=Number(trade.entryMin));
+        if(reached){
+          const risk=getRiskSnapshot(list,tickMap,currentTime,trade.id);
+          if(!risk.allOpenTicksFresh){trade.riskHoldReason="WAITING_FOR_FRESH_TICKS_ON_ALL_OPEN_TRADES";return trade;}
+          trade.riskHoldReason=null;
+          const required=ltp*Number(trade.totalQty||0);
+          if(risk.capitalReserved+required>PAPER_CAPITAL_LIMIT){trade.status="BLOCKED_CAPITAL";results.push({tradeId:trade.id,events:[{label:"ENTRY BLOCKED",reason:"Aggregate paper capital limit of INR 100000 would be exceeded.",requiredCapital:required,reservedCapital:risk.capitalReserved}]});return trade;}
+          if(risk.dailyPnL<=-DAILY_LOSS_LIMIT){trade.status="BLOCKED_DAILY_LOSS";results.push({tradeId:trade.id,events:[{label:"ENTRY BLOCKED",reason:"Daily paper loss limit of INR 10000 has been reached.",dailyPnL:risk.dailyPnL}]});return trade;}
+        }
+      }
+      const result=processTick(trade,tick,currentTime);
+      if(!result.ignored) results.push({tradeId:trade.id,events:result.events});
+      return result.trade;
+    });
+    return {trades:updated,results,risk:getRiskSnapshot(updated,tickMap,currentTime)};
+  }
   function addTrade(activeTrades, trade) {
     const list = Array.isArray(activeTrades) ? activeTrades.slice() : [];
     const live = item => item && ["WAITING", "ACTIVE"].includes(item.status);
@@ -369,6 +404,6 @@
 
   root.DhanMultiTradeEngine = Object.freeze({
     contractKey, parseCsvExpiry, normalizeTelegramSignal, resolveContractFromCsv, isFreshTick, createTrade, applyStopUpdate,
-    processTick, processTickForTrades, addTrade, applyTelegramUpdate, replaceTrade
+    processTick, processTickForTrades, getRiskSnapshot, isEntrySessionOpen, addTrade, applyTelegramUpdate, replaceTrade
   });
 })(typeof window !== "undefined" ? window : globalThis);
