@@ -87,6 +87,18 @@ var DhanLive = class extends DurableObject {
     this.subscribedKeys = new Set();
   }
 
+  closeBrowserStreams(keys, code = 1012, reason = "Dhan upstream disconnected") {
+    for (const key of keys) {
+      for (const browserSocket of this.ctx.getWebSockets(key)) {
+        try {
+          if (browserSocket.readyState === WebSocket.OPEN) {
+            browserSocket.close(code, reason);
+          }
+        } catch {}
+      }
+    }
+  }
+
   async getAccessToken() {
     const saved = /** @type {any} */ (
       await this.ctx.storage.get("dhanAccessToken")
@@ -1037,12 +1049,16 @@ var DhanLive = class extends DurableObject {
           }
 
           if (responseCode === 50) {
-            for (const subscribedKey of this.subscribedKeys) {
+            const disconnectedKeys = [...this.subscribedKeys];
+            for (const subscribedKey of disconnectedKeys) {
               await this.ctx.storage.put(`feedState:${subscribedKey}`, {
                 status: "disconnected",
                 lastTick: null
               });
             }
+            // Close browser streams so the Preview coordinator observes onclose
+            // and performs its bounded reconnect sequence.
+            this.closeBrowserStreams(disconnectedKeys, 1012, "Dhan feed requested disconnect");
             this.subscribedKeys.clear();
             if (this.upstream === ws) {
               this.upstream = null;
@@ -1055,12 +1071,14 @@ var DhanLive = class extends DurableObject {
       });
 
       ws.addEventListener("close", async () => {
-        for (const subscribedKey of this.subscribedKeys) {
+        const disconnectedKeys = [...this.subscribedKeys];
+        for (const subscribedKey of disconnectedKeys) {
           await this.ctx.storage.put(`feedState:${subscribedKey}`, {
             status: "disconnected",
             lastTick: null
           });
         }
+        this.closeBrowserStreams(disconnectedKeys, 1012, "Dhan upstream socket closed");
         if (this.upstream === ws) {
           this.upstream = null;
           this.activeKey = null;
@@ -1069,12 +1087,14 @@ var DhanLive = class extends DurableObject {
       });
 
       ws.addEventListener("error", async () => {
-        for (const subscribedKey of this.subscribedKeys) {
+        const failedKeys = [...this.subscribedKeys];
+        for (const subscribedKey of failedKeys) {
           await this.ctx.storage.put(`feedState:${subscribedKey}`, {
             status: "error",
             lastTick: null
           });
         }
+        this.closeBrowserStreams(failedKeys, 1012, "Dhan upstream socket error");
       });
 
       stage = "subscribe_instrument";
