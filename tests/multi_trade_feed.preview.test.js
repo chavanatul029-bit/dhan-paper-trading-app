@@ -124,3 +124,23 @@ test("adds a newly queued contract and closes feeds for trades that are no longe
   assert.equal(FakeWebSocket.instances[1].readyState,0);
   manager.stop();
 });
+
+
+test("feed coordinator marks an open trade time-exit-pending at 15:15 IST",async()=>{
+  FakeWebSocket.instances=[];
+  let now=BASE_NOW,updates=[];
+  const trade=makeTrade(26000,"771");
+  Engine.processTick(trade,{securityId:"771",segment:"NSE_FNO",ltp:103,receivedAt:new Date(BASE_NOW).toISOString(),tradeTime:Math.floor(BASE_NOW/1000)},BASE_NOW);
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine,WebSocketImpl:FakeWebSocket,nowFn:()=>now,
+    fetchImpl:async()=>({ok:true,json:async()=>({ok:true})}),
+    onUpdate:(trades,events)=>{updates.push(events);}
+  });
+  await manager.start([trade],"https://preview-worker.workers.dev");
+  now=Date.UTC(2026,11,10,9,45,0);
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  assert.equal(manager.snapshot()[0].status,"ACTIVE");
+  assert.equal(manager.snapshot()[0].timeExitPending,true);
+  assert.equal(updates.flat().some(item=>item.events.some(event=>event.label==="TIME EXIT PENDING")),true);
+  manager.stop();
+});
