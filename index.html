@@ -1638,6 +1638,10 @@ async function importTelegramSignalsToPaperQueue(silent=false){
         const istDay=ms=>new Date(ms+330*60*1000).toISOString().slice(0,10);
         if(!Number.isFinite(receivedAt)||istDay(receivedAt)!==istDay(Date.now())){skipped++;continue;}
         const normalized=Engine.normalizeTelegramSignal(signal);
+        if(normalized.reEntry){
+          const prior=localMultiTradePreviews.filter(t=>String(t.sourceChannelId||"")===channelId).sort((a,b)=>Date.parse(a.createdAt||0)-Date.parse(b.createdAt||0)).at(-1);
+          if(!prior||prior.status!=="CLOSED"){skipped++;continue;}
+        }
         const contract=Engine.resolveContractFromCsv(contractRows,normalized);
         const premium=normalized.profile==="PREMIUM";
         const lots=4;
@@ -1678,7 +1682,7 @@ async function processTelegramSignalUpdates(silent=false){
       if(!rootMessageId||!updates.length)continue;
       for(const update of updates){
         try{
-          const linked=localMultiTradePreviews.find(t=>t.sourceChannelId===channelId&&t.sourceSignalId===rootMessageId);
+          const linked=localMultiTradePreviews.slice().reverse().find(t=>t.sourceChannelId===channelId&&t.sourceSignalId===rootMessageId);
           if(!linked){skipped++;continue;}
           if((linked.appliedUpdateIds||[]).includes(String(update.updateId))){duplicate++;continue;}
           let updateToApply=update;
