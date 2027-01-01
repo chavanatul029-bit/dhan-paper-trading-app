@@ -26,5 +26,7 @@ jobs:
           node --check multi_trade_engine.preview.js
           node --check multi_trade_feed.preview.js
           node --check preview/worker.js
+      - name: Validate isolated Preview Worker bundle and Wrangler configuration
+        run: npx --yes wrangler@4.174.0 deploy --dry-run --config preview/wrangler.toml
       - name: Run paper engine regression tests
         run: node --test tests/*.test.js
