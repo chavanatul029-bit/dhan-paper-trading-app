@@ -1908,10 +1908,12 @@ async function pushMultiTradeCloudNow(){
   multiTradeCloudBusy=true;
   try{
     const active=sortedLiveTrades(localMultiTradePreviews);
+    const pushedSnapshot=JSON.stringify(active);
     const saved=await multiTradeCloudRequest("PUT",{expectedRevision:multiTradeSyncRevision,activeTrades:active,deviceId:activeSyncDeviceId});
     const data=saved.data||saved;
     multiTradeSyncRevision=Number(data.revision);
-    multiTradeCloudLastSnapshot=currentMultiTradeCloudSnapshot();
+    multiTradeCloudLastSnapshot=pushedSnapshot;
+    if(currentMultiTradeCloudSnapshot()!==pushedSnapshot)scheduleMultiTradeCloudPush();
     if(el("multiTradeCloudStatus"))el("multiTradeCloudStatus").innerText="CLOUD SYNC OK – revision "+multiTradeSyncRevision+", "+active.length+" live paper trade(s).";
   }catch(error){
     stopLocalMultiTradeFeed();
