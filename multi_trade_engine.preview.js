@@ -378,7 +378,7 @@
     } else if (type === "RE_ENTRY") {
       if (linked.status !== "CLOSED") throw new Error("RE_ENTRY is allowed only after the previous linked trade is CLOSED.");
       const next = createTrade({
-        id: String(update.updateId), contract: {
+        id: String(update.updateId), contract: update.contract || {
           index: linked.index, expiry: linked.expiry, option: linked.option, strike: linked.strike,
           securityId: linked.securityId, segment: linked.segment,
           lotSize: linked.lotSize
