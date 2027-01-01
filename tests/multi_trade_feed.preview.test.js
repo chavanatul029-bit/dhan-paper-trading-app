@@ -3,6 +3,7 @@ const assert=require("node:assert/strict");
 require("../multi_trade_engine.preview.js");
 require("../multi_trade_feed.preview.js");
 const Engine=globalThis.DhanMultiTradeEngine;
+const BASE_NOW=Date.UTC(2026,11,10,4,0,0); // 09:30 IST
 class FakeWebSocket{
   static instances=[];
   constructor(url){this.url=url;this.readyState=0;FakeWebSocket.instances.push(this);}
@@ -12,12 +13,12 @@ class FakeWebSocket{
 function makeTrade(strike,securityId){
   return Engine.createTrade({
     contract:{index:"NIFTY",expiry:"2026-12-10",option:"CE",strike,securityId,segment:"NSE_FNO",lotSize:65},
-    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:4
+    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:4,createdAt:new Date(BASE_NOW).toISOString()
   });
 }
 test("opens one independent WebSocket per waiting/active contract",async()=>{
   FakeWebSocket.instances=[];
-  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket,fetchImpl:async()=>({ok:true,json:async()=>({ok:true})})});
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket,nowFn:()=>BASE_NOW,fetchImpl:async()=>({ok:true,json:async()=>({ok:true})})});
   const count=await manager.start([makeTrade(26000,"111"),makeTrade(26100,"222")],"https://preview-worker.workers.dev");
   assert.equal(count,2);
   assert.equal(manager.connectionCount,2);
@@ -30,14 +31,14 @@ test("a contract tick updates only the matching trade",async()=>{
   FakeWebSocket.instances=[];
   let latest=[],events=[];
   const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
-    Engine,WebSocketImpl:FakeWebSocket,fetchImpl:async()=>({ok:true,json:async()=>({ok:true})}),onUpdate:(trades,result)=>{latest=trades;events=result;}
+    Engine,WebSocketImpl:FakeWebSocket,nowFn:()=>BASE_NOW,fetchImpl:async()=>({ok:true,json:async()=>({ok:true})}),onUpdate:(trades,result)=>{latest=trades;events=result;}
   });
   const first=makeTrade(26000,"111"),second=makeTrade(26100,"222");
   await manager.start([first,second],"https://preview-worker.workers.dev");
   const now=Date.now();
   FakeWebSocket.instances[0].sendMessage({lastTick:{
     securityId:"111",segment:"NSE_FNO",ltp:103,
-    receivedAt:new Date(now).toISOString(),tradeTime:Math.floor(now/1000)
+    receivedAt:new Date(BASE_NOW).toISOString(),tradeTime:Math.floor(BASE_NOW/1000)
   }});
   assert.equal(latest[0].status,"ACTIVE");
   assert.equal(latest[1].status,"WAITING");
