@@ -65,3 +65,38 @@ test("starts Dhan /live subscription before opening tagged browser stream",async
   assert.match(FakeWebSocket.instances[0].url,/\/stream\?/);
   manager.stop();
 });
+
+
+test("reconnects a closed contract feed while its trade remains WAITING",async()=>{
+  FakeWebSocket.instances=[];
+  let requests=0;
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine,WebSocketImpl:FakeWebSocket,reconnectDelaysMs:[0],
+    fetchImpl:async()=>{requests++;return {ok:true,json:async()=>({ok:true})};}
+  });
+  const trade=makeTrade(26000,"333");
+  await manager.start([trade],"https://preview-worker.workers.dev");
+  assert.equal(FakeWebSocket.instances.length,1);
+  FakeWebSocket.instances[0].close();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(requests,2);
+  assert.equal(FakeWebSocket.instances.length,2);
+  assert.equal(manager.connectionCount,1);
+  manager.stop();
+});
+
+test("STOP cancels a pending feed reconnect",async()=>{
+  FakeWebSocket.instances=[];
+  let requests=0;
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine,WebSocketImpl:FakeWebSocket,reconnectDelaysMs:[20],
+    fetchImpl:async()=>{requests++;return {ok:true,json:async()=>({ok:true})};}
+  });
+  await manager.start([makeTrade(26000,"444")],"https://preview-worker.workers.dev");
+  FakeWebSocket.instances[0].close();
+  manager.stop();
+  await new Promise(resolve=>setTimeout(resolve,35));
+  assert.equal(requests,1);
+  assert.equal(FakeWebSocket.instances.length,1);
+  assert.equal(manager.connectionCount,0);
+});
