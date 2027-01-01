@@ -1064,6 +1064,7 @@ var DhanLive = class extends DurableObject {
               this.upstream = null;
               this.activeKey = null;
             }
+            try { ws.close(1012, "Dhan feed requested disconnect"); } catch {}
           }
         } catch {
           console.log("Dhan packet processing error");
@@ -1095,6 +1096,12 @@ var DhanLive = class extends DurableObject {
           });
         }
         this.closeBrowserStreams(failedKeys, 1012, "Dhan upstream socket error");
+        if (this.upstream === ws) {
+          this.upstream = null;
+          this.activeKey = null;
+          this.subscribedKeys.clear();
+        }
+        try { ws.close(1012, "Dhan upstream socket error"); } catch {}
       });
 
       stage = "subscribe_instrument";
