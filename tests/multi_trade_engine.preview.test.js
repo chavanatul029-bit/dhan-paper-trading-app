@@ -345,7 +345,7 @@ test("enforces weekday entry window from 09:20 through 15:14 IST",()=>{
 
 
 test("RE_ENTRY uses the newly CSV-resolved current contract rather than the expired contract",()=>{
-  const old=nonPremium();old.status="CLOSED";old.remainingQty=0;
+  const old=nonPremium();old.status="CLOSED";old.remainingQty=0;old.sourceChannelId="channel-re";old.sourceSignalId="root-re";
   const freshContract={...contract,expiry:"2027-01-07",securityId:"54321"};
   const result=engine.applyTelegramUpdate([old],{channelId:"channel-re",rootMessageId:"root-re"},{
     type:"RE_ENTRY",updateId:"root-re:101",mode:"RANGE",entryMin:105,entryMax:110,contract:freshContract
@@ -357,7 +357,7 @@ test("RE_ENTRY uses the newly CSV-resolved current contract rather than the expi
 
 
 test("applies Premium SET_TARGETS update only with three increasing targets",()=>{
-  const trade=premium();
+  const trade=premium();trade.sourceChannelId="c-target";trade.sourceSignalId="r-target";
   const result=engine.applyTelegramUpdate([trade],{channelId:"c-target",rootMessageId:"r-target"},{type:"SET_TARGETS",updateId:"r-target:1",targets:[115,125,140]});
   assert.equal(result.status,"SET_TARGETS_APPLIED");
   assert.deepEqual(trade.targets,[115,125,140]);
@@ -365,7 +365,7 @@ test("applies Premium SET_TARGETS update only with three increasing targets",()=
 });
 
 test("applies PRICE_UPDATE to a waiting range but never changes an active entry",()=>{
-  const trade=nonPremium();
+  const trade=nonPremium();trade.sourceChannelId="c-price";trade.sourceSignalId="r-price";
   const result=engine.applyTelegramUpdate([trade],{channelId:"c-price",rootMessageId:"r-price"},{type:"PRICE_UPDATE",updateId:"r-price:1",value:{from:108,to:112}});
   assert.equal(result.status,"PRICE_UPDATE_APPLIED");
   assert.equal(trade.entryMin,108);assert.equal(trade.entryMax,112);
