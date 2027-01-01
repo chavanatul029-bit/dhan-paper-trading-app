@@ -27,4 +27,4 @@ jobs:
           node --check multi_trade_feed.preview.js
           node --check preview/worker.js
       - name: Run paper engine regression tests
-        run: node --test tests/multi_trade_engine.preview.test.js
+        run: node --test tests/*.test.js
