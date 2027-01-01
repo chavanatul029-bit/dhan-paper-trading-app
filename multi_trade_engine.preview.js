@@ -369,12 +369,12 @@
     if (!signalRecord || !update || !update.updateId) throw new Error("Linked signal update is incomplete.");
     const channelId = String(signalRecord.channelId || "");
     const rootId = String(signalRecord.rootMessageId || "");
+    const alreadyApplied = list.some(t => String(t?.sourceChannelId || "") === channelId &&
+      String(t?.sourceSignalId || "") === rootId && Array.isArray(t.appliedUpdateIds) && t.appliedUpdateIds.includes(update.updateId));
+    if (alreadyApplied) return { trades: list, status: "DUPLICATE_IGNORED" };
     const linked = list.slice().reverse().find(t => String(t.sourceChannelId || "") === channelId &&
       String(t.sourceSignalId || "") === rootId);
     if (!linked) throw new Error("No paper trade is linked to this Telegram root signal.");
-    if (linked.appliedUpdateIds && linked.appliedUpdateIds.includes(update.updateId)) {
-      return { trades: list, status: "DUPLICATE_IGNORED" };
-    }
     const type = String(update.type || "").toUpperCase();
     if (type === "CANCEL") {
       if (linked.status !== "WAITING") throw new Error("CANCEL applies only to a waiting paper entry.");
