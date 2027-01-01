@@ -144,3 +144,32 @@ test("feed coordinator marks an open trade time-exit-pending at 15:15 IST",async
   assert.equal(updates.flat().some(item=>item.events.some(event=>event.label==="TIME EXIT PENDING")),true);
   manager.stop();
 });
+
+test("periodically rechecks /live so a restarted Durable Object can restore upstream subscriptions",async()=>{
+  FakeWebSocket.instances=[];
+  let requests=0;
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine,WebSocketImpl:FakeWebSocket,healthCheckIntervalMs:10,
+    fetchImpl:async()=>{requests++;return {ok:true,json:async()=>({ok:true})};}
+  });
+  await manager.start([makeTrade(26000,"881")],"https://preview-worker.workers.dev");
+  await new Promise(resolve=>setTimeout(resolve,35));
+  assert.ok(requests>=2,"/live should be checked again after the initial subscription");
+  assert.equal(manager.connectionCount,1);
+  manager.stop();
+});
+
+test("a failed periodic /live health check closes the browser stream and reconnects",async()=>{
+  FakeWebSocket.instances=[];
+  let requests=0;
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine,WebSocketImpl:FakeWebSocket,healthCheckIntervalMs:10,reconnectDelaysMs:[0],
+    fetchImpl:async()=>{requests++;return {ok:true,json:async()=>({ok:requests!==2})};}
+  });
+  await manager.start([makeTrade(26000,"882")],"https://preview-worker.workers.dev");
+  await new Promise(resolve=>setTimeout(resolve,50));
+  assert.ok(requests>=3);
+  assert.ok(FakeWebSocket.instances.length>=2);
+  assert.equal(manager.connectionCount,1);
+  manager.stop();
+});
