@@ -196,6 +196,20 @@
     return trade;
   }
 
+  function applyTargetUpdate(trade, targets) {
+    if (!trade || trade.profile !== "PREMIUM" || !["WAITING", "ACTIVE"].includes(trade.status)) {
+      throw new Error("Target updates apply only to pending/active Premium trades.");
+    }
+    const values = Array.isArray(targets) ? targets.map(Number) : [];
+    const floor = trade.status === "ACTIVE" ? Number(trade.entryPrice) : Number(trade.entryMin);
+    if (values.length !== 3 || values.some((v, i) => !Number.isFinite(v) || v <= (i ? values[i - 1] : floor))) {
+      throw new Error("Premium target update must contain three increasing values above entry.");
+    }
+    trade.targets = values;
+    trade.exitEvents.push({ label: "TARGETS MODIFIED", targets: values.slice(), at: new Date().toISOString() });
+    return trade;
+  }
+
   function recordExit(trade, label, price, quantity, at) {
     const qty = Math.min(trade.remainingQty, quantity);
     if (qty <= 0) return;
@@ -366,6 +380,14 @@
       linked.status = "CANCELLED";
     } else if (type === "MODIFY_SL") {
       applyStopUpdate(linked, update.value);
+    } else if (type === "SET_TARGETS") {
+      applyTargetUpdate(linked, update.targets || update.value);
+    } else if (type === "PRICE_UPDATE") {
+      if (linked.status !== "WAITING") throw new Error("Price/range updates apply only before paper entry.");
+      const from = Number(update.value?.from), to = Number(update.value?.to);
+      if (!Number.isFinite(from) || from <= 0 || !Number.isFinite(to) || to < from) throw new Error("Updated entry range is invalid.");
+      linked.mode = "RANGE"; linked.entryMin = from; linked.entryMax = to;
+      linked.exitEvents.push({ label: "ENTRY RANGE MODIFIED", from, to, at: new Date().toISOString() });
     } else if (type === "EXIT") {
       if (linked.status !== "ACTIVE") throw new Error("EXIT applies only to an active paper trade.");
       let price = Number(update.price);
@@ -404,7 +426,7 @@
   }
 
   root.DhanMultiTradeEngine = Object.freeze({
-    contractKey, parseCsvExpiry, normalizeTelegramSignal, resolveContractFromCsv, isFreshTick, createTrade, applyStopUpdate,
+    contractKey, parseCsvExpiry, normalizeTelegramSignal, resolveContractFromCsv, isFreshTick, createTrade, applyStopUpdate, applyTargetUpdate,
     processTick, processTickForTrades, getRiskSnapshot, isEntrySessionOpen, addTrade, applyTelegramUpdate, replaceTrade
   });
 })(typeof window !== "undefined" ? window : globalThis);
