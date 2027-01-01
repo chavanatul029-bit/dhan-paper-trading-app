@@ -15,7 +15,7 @@ test("multi-trade UI starts only the isolated Preview feed manager", () => {
 test("multi-trade cloud sync polls revisions and pauses on conflict or loss", () => {
   assert.match(html, /async function pollMultiTradeCloud\(\)/);
   assert.match(html, /setInterval\(pollMultiTradeCloud,5000\)/);
-  assert.match(html, /CLOUD SYNC CONFLICT[\s\S]{0,180}stopLocalMultiTradeFeed\(\)/);
+  assert.match(html, /stopLocalMultiTradeFeed\(\);[\s\S]{0,180}CLOUD SYNC CONFLICT/);
   assert.match(html, /CLOUD SYNC LOST – FEED SAFETY STOP/);
 });
 
