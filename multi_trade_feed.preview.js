@@ -11,6 +11,7 @@
     const fetchImpl=options&&options.fetchImpl;
     const onUpdate=options&&options.onUpdate||function(){};
     const onStatus=options&&options.onStatus||function(){};
+    const nowFn=options&&typeof options.nowFn==="function"?options.nowFn:()=>Date.now();
     const retryDelays=Array.isArray(options&&options.reconnectDelaysMs)?options.reconnectDelaysMs:[1000,2000,5000,10000,15000];
     if(!Engine||typeof Engine.processTickForTrades!=="function") throw new Error("Multi-trade engine is required.");
     if(typeof WebSocketImpl!=="function"||typeof fetchImpl!=="function") throw new Error("WebSocket and fetch implementations are required.");
@@ -57,7 +58,7 @@
         let message;try{message=JSON.parse(event.data);}catch(_){onStatus("IGNORED INVALID JSON "+k);return;}
         const tick=message&&(message.lastTick||message.tick||message);
         if(tick&&tick.securityId!=null&&tick.segment)latestTicks.set(String(tick.segment)+"|"+String(tick.securityId),tick);
-        const result=Engine.processTickForTrades(trades,tick,Date.now(),latestTicks);
+        const result=Engine.processTickForTrades(trades,tick,nowFn(),latestTicks);
         if(result.results.length){
           trades=result.trades;onUpdate(trades,result.results);
           if(!hasLiveTrade(k))stopOne(k);
