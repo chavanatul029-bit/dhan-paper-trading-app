@@ -220,27 +220,27 @@ input[type=file]{background:#334155}
 </div>
 <div class="card" id="multiTradePreviewCard">
 <h3>9. Multiple Active Trades – Preview Engine</h3>
-<p class="small">The isolated multi-trade rules engine is loaded for preview review. The existing single-trade automation remains unchanged and is not connected to this engine yet.</p>
+<p class="small">The multi-trade paper engine is separate from the legacy single-trade controls. It processes only fresh matching Dhan ticks after a separate Candidate Worker is connected.</p>
 <div class="quantity">
 <p>Engine file: <strong id="multiTradeEngineStatus">CHECKING</strong></p>
 <p>Per-contract feed coordinator: <strong id="multiTradeFeedEngineStatus">CHECKING</strong></p>\n<p>Multi-contract live feed: <strong>DISABLED – CANDIDATE WORKER NOT DEPLOYED</strong></p>
-<p>Multiple-trade Cloud Sync: <strong>READ-ONLY TEST AVAILABLE</strong></p>
-<p>Telegram automatic entry: <strong>DISABLED</strong></p>
+<p>Multiple-trade Cloud Sync: <strong>CANDIDATE WORKER SYNC AVAILABLE</strong></p>
+<p>Telegram automatic paper entry: <strong>AVAILABLE AFTER FEED START</strong></p>
 </div>
 <button class="find" id="testMultiTradeCloudButton" onclick="testMultiTradeCloudReadOnly()">TEST MULTI-TRADE CLOUD (READ ONLY)</button>
 <p id="multiTradeCloudStatus" class="result">Not tested. This test only sends GET; it never changes cloud data.</p>
-<p class="status">SAFE PREVIEW ONLY – NO MULTI-TRADE ENTRIES OR REAL ORDERS.</p>
+<p class="status">PAPER ONLY – MULTI-TRADE ENGINE RUNS WITH FRESH DHAN TICKS; NO REAL ORDERS.</p>
 </div>
 <div class="card" id="multiTradeLocalPreviewCard">
-<h3>10. Multi-Trade Local Preview Queue</h3>
-<p class="small">Create and review WAITING trade records using the selected CSV-verified contract. This is a local preview queue only: no LTP processing, no automatic entry, no cloud writes and no broker orders.</p>
+<h3>10. Multiple Active Paper Trades</h3>
+<p class="small">Add CSV-verified contracts or automatically import today’s new Telegram signals. After connecting a separate Candidate Worker, genuine Dhan ticks process WAITING/ACTIVE paper trades and cloud sync preserves their state. No real broker orders are placed.</p>
 <label>Trade Profile</label>
 <select id="multiTradeProfile"><option value="NON_PREMIUM">NON-PREMIUM – Target Open / Trailing SL</option><option value="PREMIUM">PREMIUM – T1/T2/T3</option></select>
-<button class="find" onclick="addLocalMultiTradePreview()">ADD VERIFIED CONTRACT TO PREVIEW QUEUE</button>
+<button class="find" onclick="addLocalMultiTradePreview()">ADD VERIFIED CONTRACT TO PAPER QUEUE</button>
 <button class="find" id="startMultiTradeFeedButton" onclick="startLocalMultiTradeFeed()">START MULTI-CONTRACT PAPER FEED</button>
 <button class="clear-history" onclick="stopLocalMultiTradeFeed()">STOP MULTI-CONTRACT FEED</button>
 <button class="clear-history" onclick="clearLocalMultiTradePreview()">CLEAR LOCAL PREVIEW QUEUE</button>
-<p id="multiTradeFeedStatus" class="result">Feed stopped. Candidate Worker URL required; Production URL is blocked.</p>
+<p id="multiTradeFeedStatus" class="result">Feed stopped. Separate Candidate Worker URL and HISTORY_SYNC_KEY are required; Production URL is blocked.</p>
 <p id="multiTradeLocalStatus" class="result">No preview trades added.</p>
 <div id="multiTradeLocalList" class="telegram-empty">Queue is empty.</div>
 </div>
@@ -1688,6 +1688,9 @@ async function processTelegramSignalUpdates(silent=false){
           let updateToApply=update;
           if(String(update.type||"").toUpperCase()==="RE_ENTRY"){
             if(!Array.isArray(contractRows)||!contractRows.length)throw new Error("Official Dhan CSV must be loaded before RE-ENTRY.");
+            const receivedAt=Date.parse(update.receivedAt||"");
+            const istDay=ms=>new Date(ms+330*60*1000).toISOString().slice(0,10);
+            if(!Number.isFinite(receivedAt)||istDay(receivedAt)!==istDay(Date.now()))throw new Error("RE-ENTRY update was not received today; stale re-entry blocked.");
             const normalized=Engine.normalizeTelegramSignal(record.signal);
             const currentContract=Engine.resolveContractFromCsv(contractRows,normalized);
             updateToApply={...update,contract:currentContract};
