@@ -170,7 +170,7 @@
       totalQty, remainingQty: totalQty,
       t1Qty: profile === "PREMIUM" ? totalQty * 0.5 : 0,
       t2Qty: profile === "PREMIUM" ? totalQty * 0.25 : 0,
-      entryPrice: null, entryAt: null, realizedPnL: 0,
+      entryPrice: null, entryAt: null, realizedPnL: 0, timeExitPending: false,
       t1Done: false, t2Done: false, t3Done: false,
       exitEvents: [], createdAt: input.createdAt || new Date().toISOString()
     };
@@ -217,7 +217,7 @@
     trade.realizedPnL += (price - trade.entryPrice) * qty;
     trade.remainingQty -= qty;
     trade.exitEvents.push({ label, price, quantity: qty, at: new Date(at).toISOString() });
-    if (trade.remainingQty === 0) trade.status = "CLOSED";
+    if (trade.remainingQty === 0) { trade.status = "CLOSED"; trade.timeExitPending = false; }
   }
 
   function processTick(trade, tick, now) {
@@ -295,6 +295,27 @@
       events.push({ label: "T3", price: ltp, booked: finalQty, closed: true });
     }
     return { trade, events, ignored: false };
+  }
+
+  // Mark an intraday exit as pending at 15:15 IST without inventing a fill price.
+  // The trade remains subscribed until a fresh matching Dhan tick confirms the paper exit.
+  function markSessionExitPending(activeTrades, now) {
+    const currentTime = Number.isFinite(now) ? now : Date.now();
+    const clock = istSessionMinute(currentTime);
+    const list = Array.isArray(activeTrades) ? activeTrades : [];
+    const results = [];
+    const updated = list.map(trade => {
+      if (!trade || trade.status !== "ACTIVE" || trade.timeExitPending) return trade;
+      const entryTime = Date.parse(trade.entryAt || "");
+      if (!Number.isFinite(entryTime)) return trade;
+      const entryDay = istClockKey(entryTime);
+      if (clock.key > entryDay || (clock.key === entryDay && clock.minute >= SESSION_END_MINUTE)) {
+        trade.timeExitPending = true;
+        results.push({ tradeId: trade.id, events: [{ label: "TIME EXIT PENDING", reason: "15:15 IST reached; waiting for a fresh matching Dhan tick to confirm the paper exit." }] });
+      }
+      return trade;
+    });
+    return { trades: updated, results };
   }
 
   // Apply one genuine feed tick only to matching trades; unrelated contracts stay untouched.
@@ -428,6 +449,6 @@
 
   root.DhanMultiTradeEngine = Object.freeze({
     contractKey, parseCsvExpiry, normalizeTelegramSignal, resolveContractFromCsv, isFreshTick, createTrade, applyStopUpdate, applyTargetUpdate,
-    processTick, processTickForTrades, getRiskSnapshot, isEntrySessionOpen, addTrade, applyTelegramUpdate, replaceTrade
+    processTick, processTickForTrades, getRiskSnapshot, markSessionExitPending, isEntrySessionOpen, addTrade, applyTelegramUpdate, replaceTrade
   });
 })(typeof window !== "undefined" ? window : globalThis);
