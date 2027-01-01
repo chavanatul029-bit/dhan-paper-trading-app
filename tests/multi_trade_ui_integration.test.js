@@ -24,4 +24,6 @@ test("Telegram auto-import and update polling are separate from the historical a
   assert.match(html, /await importTelegramSignalsToPaperQueue\(true\)/);
   assert.match(html, /await processTelegramSignalUpdates\(true\)/);
   assert.match(html, /Historical archive is never imported/);
+  assert.match(html, /receivedAt<MULTI_TRADE_SIGNAL_START_MS/);
+  assert.match(html, /normalized\.profile=channelId===\"-1001628501495\"?\"PREMIUM\":\"NON_PREMIUM\"/);
 });
