@@ -342,3 +342,15 @@ test("enforces weekday entry window from 09:20 through 15:14 IST",()=>{
   assert.equal(engine.isEntrySessionOpen(Date.UTC(2026,11,10,9,45,0)),false);
   assert.equal(engine.isEntrySessionOpen(Date.UTC(2026,11,12,3,50,0)),false);
 });
+
+
+test("RE_ENTRY uses the newly CSV-resolved current contract rather than the expired contract",()=>{
+  const old=nonPremium();old.status="CLOSED";old.remainingQty=0;
+  const freshContract={...contract,expiry:"2027-01-07",securityId:"54321"};
+  const result=engine.applyTelegramUpdate([old],{channelId:"channel-re",rootMessageId:"root-re"},{
+    type:"RE_ENTRY",updateId:"root-re:101",mode:"RANGE",entryMin:105,entryMax:110,contract:freshContract
+  });
+  assert.equal(result.status,"RE_ENTRY_QUEUED");
+  assert.equal(result.trade.expiry,"2027-01-07");
+  assert.equal(result.trade.securityId,"54321");
+});
