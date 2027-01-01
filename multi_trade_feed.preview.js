@@ -57,7 +57,7 @@
         let message;try{message=JSON.parse(event.data);}catch(_){onStatus("IGNORED INVALID JSON "+k);return;}
         const tick=message&&(message.lastTick||message.tick||message);
         if(tick&&tick.securityId!=null&&tick.segment)latestTicks.set(String(tick.segment)+"|"+String(tick.securityId),tick);
-        const result=Engine.processTickForTrades(trades,tick,Date.now());
+        const result=Engine.processTickForTrades(trades,tick,Date.now(),latestTicks);
         if(result.results.length){
           trades=result.trades;onUpdate(trades,result.results);
           if(!hasLiveTrade(k))stopOne(k);
