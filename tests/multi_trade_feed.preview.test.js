@@ -12,7 +12,7 @@ class FakeWebSocket{
 function makeTrade(strike,securityId){
   return Engine.createTrade({
     contract:{index:"NIFTY",expiry:"2026-12-10",option:"CE",strike,securityId,segment:"NSE_FNO",lotSize:65},
-    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:1
+    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:4
   });
 }
 test("opens one independent WebSocket per waiting/active contract",async()=>{
@@ -30,7 +30,7 @@ test("a contract tick updates only the matching trade",async()=>{
   FakeWebSocket.instances=[];
   let latest=[],events=[];
   const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
-    Engine,WebSocketImpl:FakeWebSocket,onUpdate:(trades,result)=>{latest=trades;events=result;}
+    Engine,WebSocketImpl:FakeWebSocket,fetchImpl:async()=>({ok:true,json:async()=>({ok:true})}),onUpdate:(trades,result)=>{latest=trades;events=result;}
   });
   const first=makeTrade(26000,"111"),second=makeTrade(26100,"222");
   await manager.start([first,second],"https://preview-worker.workers.dev");
@@ -45,7 +45,7 @@ test("a contract tick updates only the matching trade",async()=>{
   manager.stop();
 });
 test("refuses production or non-HTTPS feed URLs",async()=>{
-  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket});
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({Engine,WebSocketImpl:FakeWebSocket,fetchImpl:async()=>({ok:true,json:async()=>({ok:true})})});
   await assert.rejects(()=>manager.start([makeTrade(26000,"111")],"https://dhan-paper-backend-2026.chavanatul029.workers.dev"),/candidate URL/);
   await assert.rejects(()=>manager.start([makeTrade(26000,"111")],"http://preview-worker.workers.dev"),/candidate URL/);
 });
