@@ -66,7 +66,8 @@
       strike: Number(signal.strike),
       option: String(signal.option || "").toUpperCase().trim(),
       mode, entryMin, entryMax, targets, stopLoss,
-      profile: signal.targets && signal.stop_loss != null ? "PREMIUM" : "NON_PREMIUM"
+      profile: signal.targets && signal.stop_loss != null ? "PREMIUM" : "NON_PREMIUM",
+      reEntry: Boolean(signal.re_entry)
     };
   }
 
@@ -368,7 +369,7 @@
     if (!signalRecord || !update || !update.updateId) throw new Error("Linked signal update is incomplete.");
     const channelId = String(signalRecord.channelId || "");
     const rootId = String(signalRecord.rootMessageId || "");
-    const linked = list.find(t => String(t.sourceChannelId || "") === channelId &&
+    const linked = list.slice().reverse().find(t => String(t.sourceChannelId || "") === channelId &&
       String(t.sourceSignalId || "") === rootId);
     if (!linked) throw new Error("No paper trade is linked to this Telegram root signal.");
     if (linked.appliedUpdateIds && linked.appliedUpdateIds.includes(update.updateId)) {
