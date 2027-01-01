@@ -373,3 +373,14 @@ test("applies PRICE_UPDATE to a waiting range but never changes an active entry"
   assert.equal(trade.status,"ACTIVE");
   assert.throws(()=>engine.applyTelegramUpdate([trade],{channelId:"c-price",rootMessageId:"r-price"},{type:"PRICE_UPDATE",updateId:"r-price:2",value:{from:109,to:113}}),/only before paper entry/);
 });
+
+
+test("later Telegram updates attach to the newest re-entry trade for the same root signal",()=>{
+  const old=engine.createTrade({contract,profile:"PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,stopLoss:90,targets:[110,120,130],lots:4,sourceChannelId:"channel-latest",sourceSignalId:"root-latest",createdAt:new Date(BASE_NOW).toISOString()});
+  old.status="CLOSED";old.remainingQty=0;
+  const re=engine.applyTelegramUpdate([old],{channelId:"channel-latest",rootMessageId:"root-latest"},{type:"RE_ENTRY",updateId:"root-latest:1",mode:"RANGE",entryMin:105,entryMax:110,contract:{...contract,expiry:"2027-01-07",securityId:"65432"}});
+  const cancel=engine.applyTelegramUpdate(re.trades,{channelId:"channel-latest",rootMessageId:"root-latest"},{type:"CANCEL",updateId:"root-latest:2"});
+  assert.equal(cancel.trade.id,"root-latest:1");
+  assert.equal(cancel.trade.status,"CANCELLED");
+  assert.equal(old.status,"CLOSED");
+});
