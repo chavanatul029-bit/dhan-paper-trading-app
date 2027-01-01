@@ -384,3 +384,19 @@ test("later Telegram updates attach to the newest re-entry trade for the same ro
   assert.equal(cancel.trade.status,"CANCELLED");
   assert.equal(old.status,"CLOSED");
 });
+
+
+test("marks 15:15 time exit pending without inventing a price, then exits on next fresh tick",()=>{
+  const trade=nonPremium();
+  engine.processTick(trade,tick(103,BASE_NOW),BASE_NOW);
+  const atClose=Date.UTC(2026,11,10,9,45,0);
+  const pending=engine.markSessionExitPending([trade],atClose);
+  assert.equal(pending.trades[0].status,"ACTIVE");
+  assert.equal(pending.trades[0].timeExitPending,true);
+  assert.equal(pending.trades[0].exitEvents.length,0);
+  const nextDay=Date.UTC(2026,11,11,3,50,0);
+  const exited=engine.processTick(trade,tick(101,nextDay),nextDay);
+  assert.equal(exited.trade.status,"CLOSED");
+  assert.equal(exited.trade.timeExitPending,false);
+  assert.equal(exited.events[0].label,"TIME EXIT");
+});
