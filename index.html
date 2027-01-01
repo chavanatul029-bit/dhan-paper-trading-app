@@ -1649,6 +1649,7 @@ async function importTelegramSignalsToPaperQueue(){
       }catch(error){skipped++;console.warn("Telegram paper import skipped:",error?.message||error);}
     }
     localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+    if(localMultiTradeFeedManager) await localMultiTradeFeedManager.updateTrades(localMultiTradePreviews);
     renderLocalMultiTradePreview();
     status.innerText="Manual import finished: "+added+" WAITING paper trade(s) added; "+skipped+" skipped. No entry executed. Archive was not read.";
   }catch(error){
@@ -1675,11 +1676,18 @@ async function processTelegramSignalUpdates(){
           const linked=localMultiTradePreviews.find(t=>t.sourceChannelId===channelId&&t.sourceSignalId===rootMessageId);
           if(!linked){skipped++;continue;}
           if((linked.appliedUpdateIds||[]).includes(String(update.updateId))){duplicate++;continue;}
-          const tick=update.type==="EXIT"&&localMultiTradeFeedManager
+          let updateToApply=update;
+          if(String(update.type||"").toUpperCase()==="RE_ENTRY"){
+            if(!Array.isArray(contractRows)||!contractRows.length)throw new Error("Official Dhan CSV must be loaded before RE-ENTRY.");
+            const normalized=Engine.normalizeTelegramSignal(record.signal);
+            const currentContract=Engine.resolveContractFromCsv(contractRows,normalized);
+            updateToApply={...update,contract:currentContract};
+          }
+          const tick=String(update.type||"").toUpperCase()==="EXIT"&&localMultiTradeFeedManager
             ? localMultiTradeFeedManager.latestTick(linked.securityId,linked.segment) : null;
           const result=Engine.applyTelegramUpdate(localMultiTradePreviews,{
             channelId,rootMessageId
-          },update,tick,Date.now());
+          },updateToApply,tick,Date.now());
           localMultiTradePreviews=result.trades;
           if(result.status==="DUPLICATE_IGNORED")duplicate++;
           else {applied++;if(result.status==="RE_ENTRY_QUEUED")waiting++;}
@@ -1690,6 +1698,7 @@ async function processTelegramSignalUpdates(){
       }
     }
     localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+    if(localMultiTradeFeedManager) await localMultiTradeFeedManager.updateTrades(localMultiTradePreviews);
     renderLocalMultiTradePreview();
     status.innerText="Telegram updates checked: "+applied+" applied; "+duplicate+" already applied; "+skipped+" skipped. "+waiting+" RE-ENTRY waiting record(s) added. EXIT without a matching fresh Dhan tick is not applied.";
     if(waiting)status.innerText+=" Stop and restart Preview Feed to subscribe to the new RE-ENTRY contract.";
@@ -1757,7 +1766,8 @@ function loadLocalMultiTradePreview(){
 function renderLocalMultiTradePreview(){
   const box=el("multiTradeLocalList"), status=el("multiTradeLocalStatus");
   if(!box||!status) return;
-  status.innerText=localMultiTradePreviews.length+" local preview record(s). All remain WAITING; live tick processing is disabled.";
+  const liveCount=localMultiTradePreviews.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).length;
+  status.innerText=localMultiTradePreviews.length+" paper record(s); "+liveCount+" WAITING/ACTIVE. "+(localMultiTradeFeedManager?"Live Dhan tick processing is ON (paper only).":"Feed stopped; no tick processing.");
   if(!localMultiTradePreviews.length){box.innerText="Queue is empty.";return;}
   box.innerHTML=localMultiTradePreviews.map(t=>{
     const detail=[t.index,t.expiry,t.option,t.strike].join(" ");
@@ -1782,6 +1792,7 @@ function addLocalMultiTradePreview(){
     });
     localMultiTradePreviews=Engine.addTrade(localMultiTradePreviews,trade);
     localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+    if(localMultiTradeFeedManager) localMultiTradeFeedManager.updateTrades(localMultiTradePreviews).catch(error=>{el("multiTradeFeedStatus").innerText="New contract feed not subscribed: "+(error?.message||"error");});
     renderLocalMultiTradePreview();
     el("multiTradeLocalStatus").innerText="Added "+trade.index+" "+trade.expiry+" "+trade.option+" "+trade.strike+" as WAITING local preview. No entry has occurred.";
   }catch(error){
