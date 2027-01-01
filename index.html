@@ -1758,7 +1758,8 @@ async function startLocalMultiTradeFeed(){
         localMultiTradePreviews=trades;
         try{localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));}catch(_){}
         renderLocalMultiTradePreview();
-        scheduleMultiTradeCloudPush();
+        const snapshot=currentMultiTradeCloudSnapshot();
+        if(snapshot!==multiTradeCloudLastSnapshot){multiTradeCloudLastSnapshot=snapshot;scheduleMultiTradeCloudPush();}
         if(status)status.innerText="PAPER FEED UPDATE: "+events.map(e=>e.events.map(x=>x.label).join(", ")).join(" | ");
       }
     });
@@ -1832,6 +1833,7 @@ let multiTradeSyncKey = null;
 let multiTradeWorkerUrl = null;
 let multiTradeSyncRevision = null;
 let multiTradeCloudBusy = false;
+let multiTradeCloudLastSnapshot = null;
 let multiTradeCloudPushTimer = null;
 let multiTradeAutoPollTimer = null;
 let multiTradeTelegramBusy = false;
@@ -1866,6 +1868,7 @@ async function multiTradeCloudRequest(method,body){
 function sortedLiveTrades(trades){
   return (Array.isArray(trades)?trades:[]).filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).slice().sort((a,b)=>String(a.id).localeCompare(String(b.id)));
 }
+function currentMultiTradeCloudSnapshot(){return JSON.stringify(sortedLiveTrades(localMultiTradePreviews));}
 async function syncMultiTradeCloudBeforeFeed(){
   const payload=await multiTradeCloudRequest("GET");
   const data=payload.data||payload;
@@ -1886,6 +1889,7 @@ async function syncMultiTradeCloudBeforeFeed(){
   }
   if(multiTradeSyncRevision===null)multiTradeSyncRevision=Number(data.revision);
   if(!Number.isInteger(multiTradeSyncRevision))multiTradeSyncRevision=Number(data.revision);
+  multiTradeCloudLastSnapshot=currentMultiTradeCloudSnapshot();
   renderLocalMultiTradePreview();
   return {revision:multiTradeSyncRevision,count:sortedLiveTrades(localMultiTradePreviews).length};
 }
@@ -1898,6 +1902,7 @@ async function pushMultiTradeCloudNow(){
     const saved=await multiTradeCloudRequest("PUT",{expectedRevision:multiTradeSyncRevision,activeTrades:active,deviceId:activeSyncDeviceId});
     const data=saved.data||saved;
     multiTradeSyncRevision=Number(data.revision);
+    multiTradeCloudLastSnapshot=currentMultiTradeCloudSnapshot();
     if(el("multiTradeCloudStatus"))el("multiTradeCloudStatus").innerText="CLOUD SYNC OK – revision "+multiTradeSyncRevision+", "+active.length+" live paper trade(s).";
   }catch(error){
     stopLocalMultiTradeFeed();
