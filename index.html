@@ -1532,7 +1532,8 @@ async function telegramGet(path){
     if(!entered||!entered.trim()) throw new Error("Telegram key was not entered.");
     telegramSyncKey=entered.trim();
   }
-  const telegramWorkerUrl=path==="/telegram-archive"?"https://dhan-paper-preview-multi.chavanatul029.workers.dev":DHAN_WORKER_URL;
+  // Reader POSTs both signal and archive data to the preview-multi Worker; read from that same store.
+  const telegramWorkerUrl="https://dhan-paper-preview-multi.chavanatul029.workers.dev";
   const response=await fetch(telegramWorkerUrl+path,{
     method:"GET",
     cache:"no-store",
