@@ -1637,14 +1637,16 @@ async function importTelegramSignalsToPaperQueue(silent=false){
         if(localMultiTradePreviews.some(t=>t.sourceChannelId===channelId&&t.sourceSignalId===rootMessageId)){skipped++;continue;}
         const receivedAt=Date.parse(record.receivedAt||"");
         const istDay=ms=>new Date(ms+330*60*1000).toISOString().slice(0,10);
-        if(!Number.isFinite(receivedAt)||istDay(receivedAt)!==istDay(Date.now())){skipped++;continue;}
+        if(!Number.isFinite(receivedAt)||receivedAt<MULTI_TRADE_SIGNAL_START_MS||istDay(receivedAt)!==istDay(Date.now())){skipped++;continue;}
         const normalized=Engine.normalizeTelegramSignal(signal);
+        // The selected Telegram channel is authoritative: Premium must supply all levels;
+        // Non-Premium always uses its fixed 20-point initial SL and trailing profile.
+        normalized.profile=channelId==="-1001628501495"?"PREMIUM":"NON_PREMIUM";
         if(normalized.reEntry){
           const prior=localMultiTradePreviews.filter(t=>String(t.sourceChannelId||"")===channelId).sort((a,b)=>Date.parse(a.createdAt||0)-Date.parse(b.createdAt||0)).at(-1);
           if(!prior||prior.status!=="CLOSED"){skipped++;continue;}
         }
         const contract=Engine.resolveContractFromCsv(contractRows,normalized);
-        const premium=normalized.profile==="PREMIUM";
         const lots=4;
         const trade=Engine.createTrade({
           contract,profile:normalized.profile,mode:normalized.mode,
@@ -1661,7 +1663,7 @@ async function importTelegramSignalsToPaperQueue(silent=false){
     if(localMultiTradeFeedManager) await localMultiTradeFeedManager.updateTrades(localMultiTradePreviews);
     if(added) scheduleMultiTradeCloudPush();
     renderLocalMultiTradePreview();
-    if(!silent)status.innerText="Import finished: "+added+" WAITING paper trade(s) added; "+skipped+" skipped. Only signals received today were eligible; archive was not read.";
+    if(!silent)status.innerText="Import finished: "+added+" WAITING paper trade(s) added; "+skipped+" skipped. Only new signals received after this page opened and today were eligible; archive was not read.";
   }catch(error){
     status.innerText="Telegram import failed: "+(error?.message||"Network error");
   }
@@ -1738,6 +1740,7 @@ if(el("multiTradeFeedEngineStatus")) el("multiTradeFeedEngineStatus").innerText=
 
 /* Local multi-trade queue. Fresh-tick processing starts only after the explicit feed button. */
 const MULTI_PREVIEW_STORAGE_KEY="dhanMultiTradeLocalPreviewV1";
+const MULTI_TRADE_SIGNAL_START_MS=Date.now(); // Only signals received after this page opened may create new paper trades.
 let localMultiTradePreviews=[];
 let localMultiTradeFeedManager=null;
 function stopLocalMultiTradeFeed(){
