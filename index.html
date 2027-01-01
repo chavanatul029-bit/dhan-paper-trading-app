@@ -1812,48 +1812,115 @@ function clearLocalMultiTradePreview(){
 }
 loadLocalMultiTradePreview();
 
-/* Read-only compatibility probe for the candidate /active-trades endpoint.
- * This deliberately uses GET only: no cloud state is created or overwritten.
- * The production Worker may not expose this route until the candidate is tested/deployed.
- */
+/* Candidate Worker cloud sync. Credentials remain in page memory only. */
 let multiTradeSyncKey = null;
+let multiTradeWorkerUrl = null;
+let multiTradeSyncRevision = null;
+let multiTradeCloudBusy = false;
+let multiTradeCloudPushTimer = null;
+let multiTradeAutoPollTimer = null;
+let multiTradeTelegramBusy = false;
+
+function ensureMultiTradeCloudConfig(){
+  if(!multiTradeWorkerUrl){
+    const entered=prompt("Paste the separate PREVIEW Worker URL (HTTPS workers.dev). Production Worker is blocked.");
+    if(!entered||!entered.trim())throw new Error("Candidate Worker URL was not entered.");
+    let parsed;try{parsed=new URL(entered.trim());}catch(_){throw new Error("Worker URL is invalid.");}
+    if(parsed.protocol!=="https:"||!parsed.hostname.endsWith(".workers.dev")||parsed.hostname==="dhan-paper-backend-2026.chavanatul029.workers.dev")throw new Error("Only a separate HTTPS preview Worker is allowed; Production is blocked.");
+    multiTradeWorkerUrl=parsed.origin;
+  }
+  if(!multiTradeSyncKey){
+    const entered=prompt("Enter HISTORY_SYNC_KEY for the PREVIEW Worker. It stays only in this open page session.");
+    if(!entered||!entered.trim())throw new Error("HISTORY_SYNC_KEY was not entered.");
+    multiTradeSyncKey=entered.trim();
+  }
+}
+async function multiTradeCloudRequest(method,body){
+  ensureMultiTradeCloudConfig();
+  const response=await fetch(multiTradeWorkerUrl+"/active-trades",{
+    method,cache:"no-store",
+    headers:{"Authorization":"Bearer "+multiTradeSyncKey,"Accept":"application/json","Content-Type":"application/json"},
+    ...(body?{body:JSON.stringify(body)}:{})
+  });
+  const payload=await response.json().catch(()=>({}));
+  if(response.status===401||response.status===403){multiTradeSyncKey=null;throw new Error("PREVIEW Worker authentication failed. Check HISTORY_SYNC_KEY locally.");}
+  if(response.status===404||response.status===405)throw new Error("PREVIEW Worker does not expose /active-trades. No cloud data was changed.");
+  if(!response.ok||payload.ok===false)throw new Error(payload.error||("HTTP "+response.status));
+  return payload;
+}
+function sortedLiveTrades(trades){
+  return (Array.isArray(trades)?trades:[]).filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).slice().sort((a,b)=>String(a.id).localeCompare(String(b.id)));
+}
+async function syncMultiTradeCloudBeforeFeed(){
+  const payload=await multiTradeCloudRequest("GET");
+  const data=payload.data||payload;
+  if(!Array.isArray(data.activeTrades)||!Number.isInteger(Number(data.revision)))throw new Error("Unexpected /active-trades response.");
+  const remote=sortedLiveTrades(data.activeTrades);
+  const local=sortedLiveTrades(localMultiTradePreviews);
+  const same=JSON.stringify(remote)===JSON.stringify(local);
+  if(remote.length&&local.length&&!same){
+    throw new Error("Local and cloud active trades differ. To prevent overwriting an open paper trade, sync was stopped without changing cloud data.");
+  }
+  if(remote.length&&!local.length){
+    const closed=localMultiTradePreviews.filter(t=>t&&!["WAITING","ACTIVE"].includes(t.status));
+    localMultiTradePreviews=closed.concat(remote);
+    localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+  }else if(!remote.length&&local.length){
+    const saved=await multiTradeCloudRequest("PUT",{expectedRevision:Number(data.revision),activeTrades:local,deviceId:activeSyncDeviceId});
+    multiTradeSyncRevision=Number((saved.data||saved).revision);
+  }
+  if(multiTradeSyncRevision===null)multiTradeSyncRevision=Number(data.revision);
+  if(!Number.isInteger(multiTradeSyncRevision))multiTradeSyncRevision=Number(data.revision);
+  renderLocalMultiTradePreview();
+  return {revision:multiTradeSyncRevision,count:sortedLiveTrades(localMultiTradePreviews).length};
+}
+async function pushMultiTradeCloudNow(){
+  if(!multiTradeWorkerUrl||!multiTradeSyncKey||!Number.isInteger(multiTradeSyncRevision))return;
+  if(multiTradeCloudBusy){scheduleMultiTradeCloudPush();return;}
+  multiTradeCloudBusy=true;
+  try{
+    const active=sortedLiveTrades(localMultiTradePreviews);
+    const saved=await multiTradeCloudRequest("PUT",{expectedRevision:multiTradeSyncRevision,activeTrades:active,deviceId:activeSyncDeviceId});
+    const data=saved.data||saved;
+    multiTradeSyncRevision=Number(data.revision);
+    if(el("multiTradeCloudStatus"))el("multiTradeCloudStatus").innerText="CLOUD SYNC OK – revision "+multiTradeSyncRevision+", "+active.length+" live paper trade(s).";
+  }catch(error){
+    stopLocalMultiTradeFeed();
+    if(el("multiTradeFeedStatus"))el("multiTradeFeedStatus").innerText="CLOUD SYNC SAFETY STOP – "+(error?.message||"sync failed")+". Feed stopped; no overwrite attempted.";
+  }finally{multiTradeCloudBusy=false;}
+}
+function scheduleMultiTradeCloudPush(){
+  if(!multiTradeWorkerUrl||!multiTradeSyncKey||!Number.isInteger(multiTradeSyncRevision))return;
+  if(multiTradeCloudPushTimer!==null)clearTimeout(multiTradeCloudPushTimer);
+  multiTradeCloudPushTimer=setTimeout(()=>{multiTradeCloudPushTimer=null;pushMultiTradeCloudNow();},1200);
+}
 async function testMultiTradeCloudReadOnly(){
   const status=el("multiTradeCloudStatus");
   const button=el("testMultiTradeCloudButton");
-  if(!status||!button) return;
-  let key=multiTradeSyncKey;
-  if(!key){
-    const entered=prompt("Enter your HISTORY_SYNC_KEY for a READ-ONLY test. It stays only in this page session and is not saved.");
-    if(!entered||!entered.trim()) return;
-    key=entered.trim();
-  }
-  button.disabled=true;
-  status.innerText="Checking /active-trades using GET only...";
+  if(!status||!button)return;
+  button.disabled=true;status.innerText="Checking PREVIEW /active-trades with GET only...";
   try{
-    const response=await fetch(DHAN_WORKER_URL+"/active-trades",{
-      method:"GET",
-      cache:"no-store",
-      headers:{"Authorization":"Bearer "+key,"Accept":"application/json"}
-    });
-    const payload=await response.json().catch(()=>({}));
-    if(response.status===401||response.status===403){
-      multiTradeSyncKey=null;
-      throw new Error("Authentication failed. Check the key in Cloudflare; it was not saved.");
-    }
-    if(response.status===404||response.status===405){
-      throw new Error("This Worker does not expose /active-trades yet. No data was changed. Candidate Worker is still not deployed.");
-    }
-    if(!response.ok) throw new Error(payload.error||("HTTP "+response.status));
-    if(!Array.isArray(payload.activeTrades)) throw new Error("Unexpected response format. Expected activeTrades array; no data was changed.");
-    multiTradeSyncKey=key;
-    status.innerText="READ-ONLY TEST PASSED – "+payload.activeTrades.length+" cloud trade record(s), revision "+String(payload.revision??"unknown")+". No cloud data was changed.";
-  }catch(error){
-    status.innerText="READ-ONLY TEST NOT PASSED – "+(error?.message||"Network error");
-  }finally{
-    button.disabled=false;
-  }
+    const payload=await multiTradeCloudRequest("GET");
+    const data=payload.data||payload;
+    if(!Array.isArray(data.activeTrades))throw new Error("Unexpected response format; no data was changed.");
+    multiTradeSyncRevision=Number(data.revision);
+    status.innerText="READ-ONLY TEST PASSED – "+data.activeTrades.length+" cloud trade record(s), revision "+String(data.revision)+". No cloud data was changed.";
+  }catch(error){status.innerText="READ-ONLY TEST NOT PASSED – "+(error?.message||"Network error");}
+  finally{button.disabled=false;}
 }
-
+function startMultiTradeTelegramPolling(){
+  if(multiTradeAutoPollTimer!==null)clearInterval(multiTradeAutoPollTimer);
+  const poll=async()=>{
+    if(multiTradeTelegramBusy)return;
+    multiTradeTelegramBusy=true;
+    try{
+      await importTelegramSignalsToPaperQueue(true);
+      await processTelegramSignalUpdates(true);
+    }finally{multiTradeTelegramBusy=false;}
+  };
+  poll();
+  multiTradeAutoPollTimer=setInterval(poll,5000);
+}
 /* Restore locally saved history and active paper-trade state */
 loadPaperData();
 updatePaperDisplay();
