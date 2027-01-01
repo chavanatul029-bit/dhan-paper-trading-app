@@ -13,7 +13,7 @@
     const onStatus=options&&options.onStatus||function(){};
     const nowFn=options&&typeof options.nowFn==="function"?options.nowFn:()=>Date.now();
     const retryDelays=Array.isArray(options&&options.reconnectDelaysMs)?options.reconnectDelaysMs:[1000,2000,5000,10000,15000];
-    const healthCheckIntervalMs=Number.isFinite(options&&options.healthCheckIntervalMs)?Math.max(1000,options.healthCheckIntervalMs):10000;
+    const healthCheckIntervalMs=Number.isFinite(options&&options.healthCheckIntervalMs)?Math.max(10,options.healthCheckIntervalMs):10000;
     if(!Engine||typeof Engine.processTickForTrades!=="function") throw new Error("Multi-trade engine is required.");
     if(typeof WebSocketImpl!=="function"||typeof fetchImpl!=="function") throw new Error("WebSocket and fetch implementations are required.");
     let sockets=new Map(),trades=[],stopped=true,latestTicks=new Map(),retryTimers=new Map(),retryCounts=new Map(),baseUrl=null,sessionTimer=null,healthTimer=null,healthCheckBusy=false;
@@ -27,7 +27,7 @@
       sessionTimer=setInterval(checkSessionExit,1000);
     }
     function stopSessionTimer(){if(sessionTimer!==null){clearInterval(sessionTimer);sessionTimer=null;}}
-    function startHealthTimer(){if(healthTimer===null)healthTimer=setInterval(checkFeedHealth,healthCheckIntervalMs);}
+    function startHealthTimer(){if(healthTimer===null)healthTimer=setInterval(()=>{checkFeedHealth().catch(error=>onStatus("FEED HEALTH CHECK ERROR – "+(error?.message||"unknown")));},healthCheckIntervalMs);}
     function stopHealthTimer(){if(healthTimer!==null){clearInterval(healthTimer);healthTimer=null;}}
     function liveUrlFor(t){const url=new URL("/live",baseUrl);url.searchParams.set("segment",t.segment);url.searchParams.set("securityId",t.securityId);return url;}
     function key(t){return String(t.segment)+"|"+String(t.securityId);}
