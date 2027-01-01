@@ -92,9 +92,10 @@ test("premium books 50/25/25 and advances its stop", () => {
   engine.processTick(trade, tick(120, BASE_NOW + 2000), BASE_NOW + 2000);
   assert.equal(trade.remainingQty, 65);
   assert.equal(trade.sl, 110);
-  engine.processTick(trade, tick(130, BASE_NOW + 3000), BASE_NOW + 3000);
+  const final = engine.processTick(trade, tick(130, BASE_NOW + 3000), BASE_NOW + 3000);
   assert.equal(trade.status, "CLOSED");
   assert.equal(trade.remainingQty, 0);
+  assert.equal(final.events.find(event => event.label === "T3").booked, 65);
 });
 test("premium rejects an initial stop at or above the entry", () => {
   assert.throws(() => engine.createTrade({
@@ -282,4 +283,62 @@ test("dashboard inline JavaScript parses without syntax errors", () => {
   const inline = scripts.map(match => match[1]).filter(source => source.trim()).at(-1);
   assert.ok(inline, "dashboard inline script must not be empty");
   try { new vm.Script(inline, { filename: "index.html:inline-script" }); } catch (error) { assert.fail(`Dashboard inline script syntax error: ${error.stack}`); }
+});
+
+
+test("blocks an entry when aggregate reserved capital would exceed INR 100000",()=>{
+  const waiting=[0,1,2,3].map(i=>engine.createTrade({
+    contract:{...contract,strike:26100+i*100,securityId:String(200+i)},
+    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:4,
+    createdAt:new Date(BASE_NOW).toISOString()
+  }));
+  const candidate=engine.createTrade({
+    contract:{...contract,strike:27000,securityId:"999"},
+    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:4,
+    createdAt:new Date(BASE_NOW).toISOString()
+  });
+  const candidateTick={...tick(103,BASE_NOW),securityId:"999"};
+  const result=engine.processTickForTrades([...waiting,candidate],candidateTick,BASE_NOW,new Map());
+  assert.equal(result.trades[4].status,"BLOCKED_CAPITAL");
+  assert.ok(result.risk.capitalReserved>100000);
+});
+
+test("blocks new entries after the INR 10000 daily loss limit is reached",()=>{
+  const loss=nonPremium();
+  loss.status="CLOSED";loss.entryPrice=100;loss.remainingQty=0;
+  loss.exitEvents=[{label:"STOP LOSS",price:60,quantity:loss.totalQty,at:new Date(BASE_NOW).toISOString()}];
+  const candidate=engine.createTrade({
+    contract:{...contract,strike:27100,securityId:"998"},
+    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:4,
+    createdAt:new Date(BASE_NOW).toISOString()
+  });
+  const candidateTick={...tick(103,BASE_NOW),securityId:"998"};
+  const result=engine.processTickForTrades([loss,candidate],candidateTick,BASE_NOW,new Map());
+  assert.equal(result.trades[1].status,"BLOCKED_DAILY_LOSS");
+  assert.ok(result.risk.dailyPnL<=-10000);
+});
+
+test("holds new entries until every already-open trade has a fresh matching tick",()=>{
+  const active=nonPremium();
+  engine.processTick(active,tick(103,BASE_NOW),BASE_NOW);
+  const candidate=engine.createTrade({
+    contract:{...contract,strike:27200,securityId:"997"},
+    profile:"NON_PREMIUM",mode:"RANGE",entryMin:100,entryMax:105,lots:4,
+    createdAt:new Date(BASE_NOW).toISOString()
+  });
+  const candidateTick={...tick(103,BASE_NOW),securityId:"997"};
+  const held=engine.processTickForTrades([active,candidate],candidateTick,BASE_NOW,new Map());
+  assert.equal(held.trades[1].status,"WAITING");
+  assert.equal(held.trades[1].riskHoldReason,"WAITING_FOR_FRESH_TICKS_ON_ALL_OPEN_TRADES");
+  const latest=new Map([["NSE_FNO|12345",tick(103,BASE_NOW)]]);
+  const allowed=engine.processTickForTrades([active,candidate],candidateTick,BASE_NOW,latest);
+  assert.equal(allowed.trades[1].status,"ACTIVE");
+});
+
+test("enforces weekday entry window from 09:20 through 15:14 IST",()=>{
+  assert.equal(engine.isEntrySessionOpen(Date.UTC(2026,11,10,3,49,0)),false);
+  assert.equal(engine.isEntrySessionOpen(Date.UTC(2026,11,10,3,50,0)),true);
+  assert.equal(engine.isEntrySessionOpen(Date.UTC(2026,11,10,9,44,0)),true);
+  assert.equal(engine.isEntrySessionOpen(Date.UTC(2026,11,10,9,45,0)),false);
+  assert.equal(engine.isEntrySessionOpen(Date.UTC(2026,11,12,3,50,0)),false);
 });
