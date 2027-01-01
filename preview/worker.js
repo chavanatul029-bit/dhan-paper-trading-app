@@ -85,6 +85,7 @@ var DhanLive = class extends DurableObject {
     this.upstream = null;
     this.activeKey = null; // retained for legacy diagnostics only
     this.subscribedKeys = new Set();
+    this.subscriptionQueue = Promise.resolve();
   }
 
   closeBrowserStreams(keys, code = 1012, reason = "Dhan upstream disconnected") {
@@ -925,6 +926,13 @@ var DhanLive = class extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
 
+    // Serialize subscription requests: the browser starts several contract feeds in parallel.
+    // Without this queue, concurrent first requests can open multiple Dhan upstream sockets.
+    const previousSubscription = this.subscriptionQueue;
+    let releaseSubscription;
+    this.subscriptionQueue = new Promise(resolve => { releaseSubscription = resolve; });
+    await previousSubscription;
+    try {
     // Existing upstream: add this contract without disconnecting prior contracts.
     if (this.upstream && this.upstream.readyState === WebSocket.OPEN) {
       if (!this.subscribedKeys.has(key)) {
@@ -1139,6 +1147,9 @@ var DhanLive = class extends DurableObject {
         stage,
         errorName: error?.name || "UnknownError"
       }, { status: 502 });
+    }
+    } finally {
+      releaseSubscription();
     }
   }
 };
