@@ -101,3 +101,26 @@ test("STOP cancels a pending feed reconnect",async()=>{
   assert.equal(FakeWebSocket.instances.length,1);
   assert.equal(manager.connectionCount,0);
 });
+
+
+test("adds a newly queued contract and closes feeds for trades that are no longer live",async()=>{
+  FakeWebSocket.instances=[];
+  const requested=[];
+  const manager=globalThis.DhanMultiTradeFeedPreview.createFeedManager({
+    Engine,WebSocketImpl:FakeWebSocket,nowFn:()=>BASE_NOW,
+    fetchImpl:async url=>{requested.push(url);return {ok:true,json:async()=>({ok:true})};}
+  });
+  const first=makeTrade(26000,"551");
+  await manager.start([first],"https://preview-worker.workers.dev");
+  assert.equal(manager.connectionCount,1);
+  const second=makeTrade(26100,"552");
+  await manager.updateTrades([first,second]);
+  assert.equal(manager.connectionCount,2);
+  assert.equal(requested.length,2);
+  first.status="CLOSED";first.remainingQty=0;
+  await manager.updateTrades([first,second]);
+  assert.equal(manager.connectionCount,1);
+  assert.equal(FakeWebSocket.instances[0].readyState,3);
+  assert.equal(FakeWebSocket.instances[1].readyState,0);
+  manager.stop();
+});
