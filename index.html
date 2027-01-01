@@ -225,7 +225,7 @@ input[type=file]{background:#334155}
 <p>Engine file: <strong id="multiTradeEngineStatus">CHECKING</strong></p>
 <p>Per-contract feed coordinator: <strong id="multiTradeFeedEngineStatus">CHECKING</strong></p>\n<p>Multi-contract live feed: <strong>DISABLED – CANDIDATE WORKER NOT DEPLOYED</strong></p>
 <p>Multiple-trade Cloud Sync: <strong>CANDIDATE WORKER SYNC AVAILABLE</strong></p>
-<p>Telegram automatic paper entry: <strong>AVAILABLE AFTER FEED START</strong></p>
+<p>Telegram automatic paper entry: <strong>LOCKED UNTIL PREVIEW WORKER + FRESH FEEDS + TELEGRAM AUTH</strong></p>
 </div>
 <button class="find" id="testMultiTradeCloudButton" onclick="testMultiTradeCloudReadOnly()">TEST MULTI-TRADE CLOUD (READ ONLY)</button>
 <p id="multiTradeCloudStatus" class="result">Not tested. This test only sends GET; it never changes cloud data.</p>
@@ -246,7 +246,7 @@ input[type=file]{background:#334155}
 </div>
 
 <div class="card" id="telegramSignalsCard">
-<h3>9. Telegram Signals – New Messages</h3>
+<h3>11. Telegram Signals – New Messages</h3>
 <p class="small">Latest signals from selected Finobulls channels. Refresh is read-only. The separate IMPORT button only creates WAITING paper-queue records; no trade enters until a verified live Dhan tick is processed. Historical archive is never imported.</p>
 <div class="history-actions">
 <button class="find" onclick="loadTelegramSignals()">REFRESH TELEGRAM SIGNALS</button>
@@ -259,7 +259,7 @@ input[type=file]{background:#334155}
 </div>
 
 <div class="card" id="telegramArchiveCard">
-<h3>10. 24-Hour Telegram History Archive</h3>
+<h3>12. 24-Hour Telegram History Archive</h3>
 <p class="small">Historical messages are shown for review only. They are never sent to the Paper Trade engine.</p>
 <button class="find" onclick="loadTelegramArchive()">REFRESH 24-HOUR ARCHIVE</button>
 <p id="telegramArchiveStatus" class="result">Not loaded yet.</p>
@@ -1736,12 +1736,13 @@ async function loadTelegramArchive(){
 if(el("multiTradeEngineStatus")) el("multiTradeEngineStatus").innerText=window.DhanMultiTradeEngine ? "LOADED – RULES ONLY" : "NOT LOADED – CHECK FILE";
 if(el("multiTradeFeedEngineStatus")) el("multiTradeFeedEngineStatus").innerText=window.DhanMultiTradeFeedPreview ? "LOADED – PER-CONTRACT SOCKET COORDINATOR" : "NOT LOADED – CHECK FILE";
 
-/* Local-only multi-trade preview queue. It never processes ticks or starts entries. */
+/* Local multi-trade queue. Fresh-tick processing starts only after the explicit feed button. */
 const MULTI_PREVIEW_STORAGE_KEY="dhanMultiTradeLocalPreviewV1";
 let localMultiTradePreviews=[];
 let localMultiTradeFeedManager=null;
 function stopLocalMultiTradeFeed(){
   if(multiTradeAutoPollTimer!==null){clearInterval(multiTradeAutoPollTimer);multiTradeAutoPollTimer=null;}
+  if(multiTradeCloudPollTimer!==null){clearInterval(multiTradeCloudPollTimer);multiTradeCloudPollTimer=null;}
   if(localMultiTradeFeedManager){localMultiTradeFeedManager.stop();localMultiTradeFeedManager=null;}
   if(el("multiTradeFeedStatus"))el("multiTradeFeedStatus").innerText="Feed stopped. Local and cloud paper records are retained.";
 }
@@ -1772,7 +1773,8 @@ async function startLocalMultiTradeFeed(){
       }
     });
     const count=await localMultiTradeFeedManager.start(eligible,multiTradeWorkerUrl);
-    status.innerText=count?"Connected to "+count+" contract feed(s). Cloud revision "+synced.revision+". PAPER ONLY – no broker orders.":"No contract feed connected; check candidate Worker.";
+    status.innerText=count?"Started "+count+" contract feed connection(s). Cloud revision "+synced.revision+". PAPER ONLY – no broker orders.":"No contract feed connected; check candidate Worker.";
+    if(count&&multiTradeCloudPollTimer===null)multiTradeCloudPollTimer=setInterval(pollMultiTradeCloud,5000);
     try{
       await telegramGet("/telegram-signal");
       startMultiTradeTelegramPolling();
@@ -1846,6 +1848,7 @@ let multiTradeCloudBusy = false;
 let multiTradeCloudLastSnapshot = null;
 let multiTradeCloudPushTimer = null;
 let multiTradeAutoPollTimer = null;
+let multiTradeCloudPollTimer = null;
 let multiTradeTelegramBusy = false;
 
 function ensureMultiTradeCloudConfig(){
@@ -1919,6 +1922,42 @@ async function pushMultiTradeCloudNow(){
   }catch(error){
     stopLocalMultiTradeFeed();
     if(el("multiTradeFeedStatus"))el("multiTradeFeedStatus").innerText="CLOUD SYNC SAFETY STOP – "+(error?.message||"sync failed")+". Feed stopped; no overwrite attempted.";
+  }finally{multiTradeCloudBusy=false;}
+}
+async function pollMultiTradeCloud(){
+  if(!multiTradeWorkerUrl||!multiTradeSyncKey||!Number.isInteger(multiTradeSyncRevision)||
+     multiTradeCloudBusy||document.visibilityState!=="visible")return;
+  multiTradeCloudBusy=true;
+  try{
+    const payload=await multiTradeCloudRequest("GET");
+    const data=payload.data||payload;
+    const revision=Number(data.revision);
+    if(!Array.isArray(data.activeTrades)||!Number.isInteger(revision))throw new Error("Unexpected /active-trades response.");
+    if(revision===multiTradeSyncRevision)return;
+    const remote=sortedLiveTrades(data.activeTrades);
+    const remoteSnapshot=JSON.stringify(remote);
+    const localSnapshot=currentMultiTradeCloudSnapshot();
+    if(remoteSnapshot===multiTradeCloudLastSnapshot){
+      multiTradeSyncRevision=revision;
+      if(localSnapshot!==multiTradeCloudLastSnapshot)scheduleMultiTradeCloudPush();
+      return;
+    }
+    if(localSnapshot===multiTradeCloudLastSnapshot){
+      const closed=localMultiTradePreviews.filter(t=>t&&![ "WAITING","ACTIVE" ].includes(t.status));
+      localMultiTradePreviews=closed.concat(remote);
+      localStorage.setItem(MULTI_PREVIEW_STORAGE_KEY,JSON.stringify(localMultiTradePreviews));
+      multiTradeSyncRevision=revision;
+      multiTradeCloudLastSnapshot=remoteSnapshot;
+      if(localMultiTradeFeedManager)await localMultiTradeFeedManager.updateTrades(localMultiTradePreviews);
+      renderLocalMultiTradePreview();
+      if(el("multiTradeCloudStatus"))el("multiTradeCloudStatus").innerText="CLOUD UPDATE RECEIVED – revision "+revision+".";
+      return;
+    }
+    stopLocalMultiTradeFeed();
+    if(el("multiTradeFeedStatus"))el("multiTradeFeedStatus").innerText="CLOUD SYNC CONFLICT – local and cloud both changed. Feed paused; neither version was overwritten.";
+  }catch(error){
+    stopLocalMultiTradeFeed();
+    if(el("multiTradeFeedStatus"))el("multiTradeFeedStatus").innerText="CLOUD SYNC LOST – FEED SAFETY STOP. "+(error?.message||"Network error")+". Local records are retained.";
   }finally{multiTradeCloudBusy=false;}
 }
 function scheduleMultiTradeCloudPush(){
