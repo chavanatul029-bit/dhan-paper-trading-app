@@ -1800,7 +1800,7 @@ function renderLocalMultiTradePreview(){
   if(!localMultiTradePreviews.length){box.innerText="Queue is empty.";return;}
   box.innerHTML=localMultiTradePreviews.map(t=>{
     const detail=[t.index,t.expiry,t.option,t.strike].join(" ");
-    return '<div class="telegram-item"><div class="telegram-meta">'+escapeHTML(t.profile)+" | "+escapeHTML(t.status)+" | "+escapeHTML(t.id)+'</div><div class="telegram-body">'+escapeHTML(detail)+"<br>Entry: "+escapeHTML(t.mode==="ABOVE"?"BUY ABOVE "+t.entryMin:"RANGE "+t.entryMin+"–"+t.entryMax)+"<br>Lots: "+escapeHTML(t.totalQty/t.lotSize)+" | Qty: "+escapeHTML(t.totalQty)+" | SL: "+escapeHTML(t.profile==="PREMIUM"?t.initialStopLoss:"20 points initial; trailing 10/10")+(t.profile==="PREMIUM"?"<br>Targets: "+escapeHTML(t.targets.join(" / ")):"<br>Target: OPEN")+'</div></div>';
+    return '<div class="telegram-item"><div class="telegram-meta">'+escapeHTML(t.profile)+" | "+escapeHTML(t.timeExitPending?"TIME EXIT PENDING":t.status)+" | "+escapeHTML(t.id)+'</div><div class="telegram-body">'+escapeHTML(detail)+"<br>Entry: "+escapeHTML(t.mode==="ABOVE"?"BUY ABOVE "+t.entryMin:"RANGE "+t.entryMin+"–"+t.entryMax)+"<br>Lots: "+escapeHTML(t.totalQty/t.lotSize)+" | Qty: "+escapeHTML(t.totalQty)+" | SL: "+escapeHTML(t.profile==="PREMIUM"?t.initialStopLoss:"20 points initial; trailing 10/10")+(t.profile==="PREMIUM"?"<br>Targets: "+escapeHTML(t.targets.join(" / ")):"<br>Target: OPEN")+'</div></div>';
   }).join("");
 }
 function addLocalMultiTradePreview(){
