@@ -274,9 +274,10 @@
       events.push({ label: "T2", price: ltp, booked: trade.t2Qty, newSL: trade.sl });
     }
     if (trade.status === "ACTIVE" && trade.t2Done && !trade.t3Done && ltp >= trade.targets[2]) {
-      recordExit(trade, "T3", ltp, trade.remainingQty, currentTime);
+      const finalQty = trade.remainingQty;
+      recordExit(trade, "T3", ltp, finalQty, currentTime);
       trade.t3Done = true;
-      events.push({ label: "T3", price: ltp, booked: 0, closed: true });
+      events.push({ label: "T3", price: ltp, booked: finalQty, closed: true });
     }
     return { trade, events, ignored: false };
   }
