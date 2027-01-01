@@ -70,6 +70,16 @@
       };
       return true;
     }
+    async function updateTrades(nextTrades){
+      if(!Array.isArray(nextTrades))throw new Error("Trade list is invalid.");
+      trades=nextTrades.slice();
+      const wanted=new Map();
+      trades.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).forEach(t=>wanted.set(key(t),t));
+      for(const k of new Set([...sockets.keys(),...retryTimers.keys()])) if(!wanted.has(k)) stopOne(k);
+      if(stopped)return 0;
+      await Promise.all([...wanted.entries()].map(([k,t])=>subscribeOne(k,t)));
+      return sockets.size;
+    }
     async function start(nextTrades,workerBaseUrl){
       stop();
       if(!Array.isArray(nextTrades))throw new Error("Trade list is invalid.");
@@ -82,7 +92,7 @@
       await Promise.all([...wanted.entries()].map(([k,t])=>subscribeOne(k,t)));
       return sockets.size;
     }
-    return Object.freeze({start,stop,snapshot:()=>trades.slice(),latestTick:(securityId,segment)=>latestTicks.get(String(segment)+"|"+String(securityId))||null,get connectionCount(){return sockets.size;}});
+    return Object.freeze({start,updateTrades,stop,snapshot:()=>trades.slice(),latestTick:(securityId,segment)=>latestTicks.get(String(segment)+"|"+String(securityId))||null,get connectionCount(){return sockets.size;}});
   }
   root.DhanMultiTradeFeedPreview=Object.freeze({createFeedManager});
 })(typeof window!=="undefined"?window:globalThis);
