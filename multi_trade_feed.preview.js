@@ -13,9 +13,10 @@
     const onStatus=options&&options.onStatus||function(){};
     const nowFn=options&&typeof options.nowFn==="function"?options.nowFn:()=>Date.now();
     const retryDelays=Array.isArray(options&&options.reconnectDelaysMs)?options.reconnectDelaysMs:[1000,2000,5000,10000,15000];
+    const healthCheckIntervalMs=Number.isFinite(options&&options.healthCheckIntervalMs)?Math.max(1000,options.healthCheckIntervalMs):10000;
     if(!Engine||typeof Engine.processTickForTrades!=="function") throw new Error("Multi-trade engine is required.");
     if(typeof WebSocketImpl!=="function"||typeof fetchImpl!=="function") throw new Error("WebSocket and fetch implementations are required.");
-    let sockets=new Map(),trades=[],stopped=true,latestTicks=new Map(),retryTimers=new Map(),retryCounts=new Map(),baseUrl=null,sessionTimer=null;
+    let sockets=new Map(),trades=[],stopped=true,latestTicks=new Map(),retryTimers=new Map(),retryCounts=new Map(),baseUrl=null,sessionTimer=null,healthTimer=null,healthCheckBusy=false;
     function startSessionTimer(){
       if(sessionTimer!==null||typeof Engine.markSessionExitPending!=="function")return;
       const checkSessionExit=()=>{
@@ -26,6 +27,9 @@
       sessionTimer=setInterval(checkSessionExit,1000);
     }
     function stopSessionTimer(){if(sessionTimer!==null){clearInterval(sessionTimer);sessionTimer=null;}}
+    function startHealthTimer(){if(healthTimer===null)healthTimer=setInterval(checkFeedHealth,healthCheckIntervalMs);}
+    function stopHealthTimer(){if(healthTimer!==null){clearInterval(healthTimer);healthTimer=null;}}
+    function liveUrlFor(t){const url=new URL("/live",baseUrl);url.searchParams.set("segment",t.segment);url.searchParams.set("securityId",t.securityId);return url;}
     function key(t){return String(t.segment)+"|"+String(t.securityId);}
     function hasLiveTrade(k){return trades.some(t=>t&&key(t)===k&&["WAITING","ACTIVE"].includes(t.status));}
     function stopOne(k){
@@ -33,7 +37,31 @@
       retryCounts.delete(k);
       const ws=sockets.get(k);if(ws){sockets.delete(k);try{ws.close();}catch(_){}}
     }
-    function stop(){stopped=true;stopSessionTimer();for(const k of new Set([...sockets.keys(),...retryTimers.keys()]))stopOne(k);onStatus("STOPPED");}
+    function stop(){stopped=true;stopSessionTimer();stopHealthTimer();for(const k of new Set([...sockets.keys(),...retryTimers.keys()]))stopOne(k);onStatus("STOPPED");}
+    async function checkFeedHealth(){
+      if(stopped||healthCheckBusy||!baseUrl)return;
+      healthCheckBusy=true;
+      try{
+        const wanted=new Map();
+        trades.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).forEach(t=>wanted.set(key(t),t));
+        for(const [k,t] of wanted){
+          if(stopped)break;
+          if(retryTimers.has(k))continue;
+          const ws=sockets.get(k);
+          if(!ws){await subscribeOne(k,t);continue;}
+          try{
+            // Reissue /live periodically. This makes the Worker re-establish its
+            // upstream after a Durable Object restart even if the browser socket survived.
+            const response=await fetchImpl(liveUrlFor(t).toString(),{method:"GET",cache:"no-store"});
+            const payload=await response.json();
+            if(!response.ok||!payload||!payload.ok)throw new Error("Preview /live health check failed.");
+          }catch(error){
+            onStatus("UPSTREAM HEALTH CHECK FAILED "+k+" – RECONNECTING");
+            try{ws.close();}catch(_){sockets.delete(k);scheduleReconnect(k,t);}
+          }
+        }
+      }finally{healthCheckBusy=false;}
+    }
     function scheduleReconnect(k,t){
       if(stopped||!hasLiveTrade(k)||retryTimers.has(k))return;
       const attempt=retryCounts.get(k)||0;
@@ -48,9 +76,7 @@
     }
     async function subscribeOne(k,t){
       if(stopped||!hasLiveTrade(k)||sockets.has(k))return false;
-      const liveUrl=new URL("/live",baseUrl);
-      liveUrl.searchParams.set("segment",t.segment);
-      liveUrl.searchParams.set("securityId",t.securityId);
+      const liveUrl=liveUrlFor(t);
       let response,payload;
       try{
         response=await fetchImpl(liveUrl.toString(),{method:"GET",cache:"no-store"});
@@ -87,7 +113,7 @@
       trades.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).forEach(t=>wanted.set(key(t),t));
       for(const k of new Set([...sockets.keys(),...retryTimers.keys()])) if(!wanted.has(k)) stopOne(k);
       if(stopped)return 0;
-      if(wanted.size)startSessionTimer();else stopSessionTimer();
+      if(wanted.size){startSessionTimer();startHealthTimer();}else{stopSessionTimer();stopHealthTimer();}
       await Promise.all([...wanted.entries()].map(([k,t])=>subscribeOne(k,t)));
       return sockets.size;
     }
@@ -101,6 +127,7 @@
       if(!wanted.size){onStatus("NO WAITING OR ACTIVE TRADES");return 0;}
       onStatus("STARTING "+wanted.size+" CONTRACT FEED(S)");
       startSessionTimer();
+      startHealthTimer();
       await Promise.all([...wanted.entries()].map(([k,t])=>subscribeOne(k,t)));
       return sockets.size;
     }
