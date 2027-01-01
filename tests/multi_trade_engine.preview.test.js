@@ -354,3 +354,22 @@ test("RE_ENTRY uses the newly CSV-resolved current contract rather than the expi
   assert.equal(result.trade.expiry,"2027-01-07");
   assert.equal(result.trade.securityId,"54321");
 });
+
+
+test("applies Premium SET_TARGETS update only with three increasing targets",()=>{
+  const trade=premium();
+  const result=engine.applyTelegramUpdate([trade],{channelId:"c-target",rootMessageId:"r-target"},{type:"SET_TARGETS",updateId:"r-target:1",targets:[115,125,140]});
+  assert.equal(result.status,"SET_TARGETS_APPLIED");
+  assert.deepEqual(trade.targets,[115,125,140]);
+  assert.throws(()=>engine.applyTargetUpdate(trade,[120,110,130]),/three increasing values/);
+});
+
+test("applies PRICE_UPDATE to a waiting range but never changes an active entry",()=>{
+  const trade=nonPremium();
+  const result=engine.applyTelegramUpdate([trade],{channelId:"c-price",rootMessageId:"r-price"},{type:"PRICE_UPDATE",updateId:"r-price:1",value:{from:108,to:112}});
+  assert.equal(result.status,"PRICE_UPDATE_APPLIED");
+  assert.equal(trade.entryMin,108);assert.equal(trade.entryMax,112);
+  engine.processTick(trade,tick(110,BASE_NOW),BASE_NOW);
+  assert.equal(trade.status,"ACTIVE");
+  assert.throws(()=>engine.applyTelegramUpdate([trade],{channelId:"c-price",rootMessageId:"r-price"},{type:"PRICE_UPDATE",updateId:"r-price:2",value:{from:109,to:113}}),/only before paper entry/);
+});
