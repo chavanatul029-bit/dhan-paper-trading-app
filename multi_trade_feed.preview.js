@@ -58,7 +58,8 @@
             if(!response.ok||!payload||!payload.ok)throw new Error("Preview /live health check failed.");
           }catch(error){
             onStatus("UPSTREAM HEALTH CHECK FAILED "+k+" – RECONNECTING");
-            try{ws.close();}catch(_){sockets.delete(k);scheduleReconnect(k,t);}
+            if(ws.readyState===3){sockets.delete(k);scheduleReconnect(k,t);}
+            else try{ws.close();}catch(_){sockets.delete(k);scheduleReconnect(k,t);}
           }
         }
       }finally{healthCheckBusy=false;}
