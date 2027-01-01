@@ -8,6 +8,14 @@
   const MAX_RECEIVE_AGE_MS = 1000;
   const MAX_DHAN_TRADE_AGE_MS = 15000;
   const FUTURE_TOLERANCE_MS = 2000;
+  const PAPER_CAPITAL_LIMIT = 100000;
+  const DAILY_LOSS_LIMIT = 10000;
+  const IST_OFFSET_MS = 330 * 60 * 1000;
+  const SESSION_START_MINUTE = 560;
+  const SESSION_END_MINUTE = 915;
+  function istClockKey(ms) { const d = new Date(Number(ms) + IST_OFFSET_MS); return [d.getUTCFullYear(), String(d.getUTCMonth()+1).padStart(2,"0"), String(d.getUTCDate()).padStart(2,"0")].join("-"); }
+  function istSessionMinute(ms) { const d = new Date(Number(ms) + IST_OFFSET_MS); return {day:d.getUTCDay(), minute:d.getUTCHours()*60+d.getUTCMinutes(), key:istClockKey(ms)}; }
+  function isEntrySessionOpen(ms) { const c=istSessionMinute(ms); return c.day>=1 && c.day<=5 && c.minute>=SESSION_START_MINUTE && c.minute<SESSION_END_MINUTE; }
 
   function contractKey(contract) {
     if (!contract || !contract.securityId || !contract.expiry || !contract.option || !contract.strike || !contract.index) {
@@ -163,7 +171,7 @@
       t2Qty: profile === "PREMIUM" ? totalQty * 0.25 : 0,
       entryPrice: null, entryAt: null, realizedPnL: 0,
       t1Done: false, t2Done: false, t3Done: false,
-      exitEvents: [], createdAt: new Date().toISOString()
+      exitEvents: [], createdAt: input.createdAt || new Date().toISOString()
     };
   }
 
@@ -205,6 +213,11 @@
     const ltp = Number(tick.ltp);
     const events = [];
     if (trade.status === "WAITING") {
+      const marketClock = istSessionMinute(Number(tick.tradeTime) * 1000);
+      const createdTime = Date.parse(trade.createdAt || "");
+      if (!Number.isFinite(createdTime) || istClockKey(createdTime) !== marketClock.key) { trade.status="EXPIRED"; events.push({label:"EXPIRED",reason:"Intraday signal is not valid beyond its IST calendar day."}); return {trade,events,ignored:false}; }
+      if (marketClock.day===0 || marketClock.day===6 || marketClock.minute<SESSION_START_MINUTE) return {trade,events:[],ignored:true};
+      if (marketClock.minute>=SESSION_END_MINUTE) { trade.status="EXPIRED"; events.push({label:"EXPIRED",reason:"Entry window closed at 15:15 IST."}); return {trade,events,ignored:false}; }
       if (trade.mode === "RANGE" && ltp > trade.entryMax) {
         trade.status = "MISSED";
         events.push({ label: "MISSED", reason: "Price crossed above range before an in-range entry tick.", ltp });
@@ -223,6 +236,11 @@
     }
 
     if (trade.status !== "ACTIVE") return { trade, events, ignored: false };
+
+    const marketClock=istSessionMinute(Number(tick.tradeTime)*1000);
+    const entryTime=Date.parse(trade.entryAt || "");
+    const entryDayKey=Number.isFinite(entryTime)?istClockKey(entryTime):marketClock.key;
+    if (marketClock.key!==entryDayKey || marketClock.minute>=SESSION_END_MINUTE) { recordExit(trade,"INTRADAY TIME EXIT",ltp,trade.remainingQty,currentTime); events.push({label:"TIME EXIT",reason:"First fresh Dhan tick at/after 15:15 IST or on a later trading day.",price:ltp}); return {trade,events,ignored:false}; }
 
     if (trade.profile === "NON_PREMIUM") {
       trade.highestLtp = Math.max(Number(trade.highestLtp || ltp), ltp);
