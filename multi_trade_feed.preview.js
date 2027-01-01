@@ -44,6 +44,7 @@
       try{
         const wanted=new Map();
         trades.filter(t=>t&&["WAITING","ACTIVE"].includes(t.status)).forEach(t=>wanted.set(key(t),t));
+        if(!wanted.size){stopSessionTimer();stopHealthTimer();return;}
         for(const [k,t] of wanted){
           if(stopped)break;
           if(retryTimers.has(k))continue;
@@ -98,6 +99,7 @@
         if(result.results.length){
           trades=result.trades;onUpdate(trades,result.results);
           if(!hasLiveTrade(k))stopOne(k);
+          if(!trades.some(t=>t&&["WAITING","ACTIVE"].includes(t.status))){stopSessionTimer();stopHealthTimer();}
         }
       };
       ws.onerror=()=>{if(sockets.get(k)===ws)onStatus("FEED ERROR "+k+" – WAITING FOR CLOSE/RECONNECT");};
